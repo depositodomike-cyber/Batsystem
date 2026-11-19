@@ -1,4 +1,4 @@
-// "Importar do Drive" no cabeçalho do Repositório (Grafo e Lista). O upload de
+// "Importar do Drive" no cabeçalho da Lista do Repositório (o Grafo não tem). O upload de
 // arquivos e a importação das Notas Autoadesivas vivem só no botão Upload do
 // Topbar (UploadModal); aqui fica apenas o que é próprio do Repositório.
 

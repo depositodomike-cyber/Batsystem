@@ -11,7 +11,6 @@ import { Button, Spinner } from "@/components/ui";
 import { SugerirPosUploadModal } from "./SugerirPosUpload";
 import { NotaMemoriaModal } from "./NotaMemoriaModal";
 import { RepositorioViewSelect } from "./RepositorioViewSelect";
-import { AdicionarAoRepositorio } from "./drive/AdicionarAoRepositorio";
 import { EVENTO_REPOSITORIO_ATUALIZADO } from "./drive/importacao";
 import { getCurrentProduct } from "@/app/navigation/ceoOs";
 import { useThemeContext } from "@/app/contexts/theme/context";
@@ -1647,7 +1646,6 @@ export default function MemoriaGrafo() {
         <div className="absolute end-2 top-2 z-10 flex max-w-[calc(100%-1rem)] flex-col items-end gap-1.5 sm:end-4 sm:top-4 sm:max-w-none">
           <div className="flex items-center gap-2">
             <RepositorioViewSelect compact />
-            <AdicionarAoRepositorio />
             <Button
               onClick={sincronizar}
               color="primary"

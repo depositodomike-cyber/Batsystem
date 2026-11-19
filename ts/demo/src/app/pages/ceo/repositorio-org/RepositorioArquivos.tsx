@@ -19,7 +19,6 @@ import {
   type ModalState,
 } from "@/components/shared/ConfirmModal";
 import { formatDate } from "@/utils/arquivos";
-import { useOrganizacaoAtiva } from "@/app/pages/prototypes/contas/model/context";
 import {
   useDocumentosOrg,
   usePodeGerenciarRepositorio,
@@ -43,10 +42,9 @@ const ACCEPT = ".txt,.md,.markdown,.pdf,.docx,.csv,.json,.log";
 export function RepositorioArquivos({ onVoltar }: { onVoltar: () => void }) {
   const { documentos, carregando, erro, enviar, remover } = useDocumentosOrg();
   const podeGerenciar = usePodeGerenciarRepositorio();
-  // Numa organização o Repositório é a pasta local: a lista mostra só o que
-  // já tinha sido enviado (e permite remover), sem novos envios.
-  const organizacao = useOrganizacaoAtiva();
-  const podeEnviar = podeGerenciar && !organizacao;
+  // O Repositório é a pasta local: esta lista mostra só o que já tinha sido
+  // enviado ao servidor (e permite remover), sem novos envios.
+  const podeEnviar = false;
   const inputRef = useRef<HTMLInputElement>(null);
   const [busca, setBusca] = useState("");
   const [arrastando, setArrastando] = useState(false);
@@ -136,9 +134,8 @@ export function RepositorioArquivos({ onVoltar }: { onVoltar: () => void }) {
             Repositório
           </h3>
           <p className="dark:text-dark-300 mt-0.5 text-sm text-gray-500">
-            {organizacao
-              ? "Documentos enviados antes da pasta local. Para adicionar, coloque o arquivo na pasta do repositório."
-              : "Documentos que fazem parte da sua base de conhecimento."}
+            Documentos enviados antes da pasta local. Para adicionar, coloque o
+            arquivo na pasta do repositório.
           </p>
         </div>
         {podeEnviar && (

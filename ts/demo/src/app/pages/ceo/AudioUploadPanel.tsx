@@ -20,7 +20,8 @@ import { EnviarParaGrupoButton } from "./EnviarParaGrupo";
 import { PASTA_MEMORIA } from "./memoria-pastas";
 
 // ----------------------------------------------------------------------
-// Conteúdo da aba "Áudio" do UploadModal.
+// Fluxo de áudio/vídeo da aba Arquivo do UploadModal. Com `arquivo` controlado
+// (ArquivoUploadPanel), o seletor de arquivo fica de fora.
 // ----------------------------------------------------------------------
 
 function errMessage(err: unknown): string {
@@ -38,6 +39,12 @@ export interface AudioUploadPanelProps {
   minimizado?: boolean;
   onFinished?: (resultado: { titulo: string; salvo: boolean }) => void;
   onFailed?: (mensagem: string) => void;
+  /** Arquivo escolhido fora do painel (dropzone único). `undefined` = não controlado. */
+  arquivo?: File | null;
+  /** Pede ao dono do arquivo controlado para limpá-lo. */
+  onLimparArquivo?: () => void;
+  /** Avisa quando o resultado está na tela (o dono esconde o dropzone). */
+  onResultadoChange?: (temResultado: boolean) => void;
 }
 
 export function AudioUploadPanel({
@@ -45,8 +52,18 @@ export function AudioUploadPanel({
   minimizado,
   onFinished,
   onFailed,
+  arquivo: arquivoControlado,
+  onLimparArquivo,
+  onResultadoChange,
 }: AudioUploadPanelProps) {
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  const controlado = arquivoControlado !== undefined;
+  const [arquivoLocal, setArquivoLocal] = useState<File | null>(null);
+  const arquivo = controlado ? arquivoControlado : arquivoLocal;
+  const setArquivo = (f: File | null) => {
+    if (controlado) {
+      if (!f) onLimparArquivo?.();
+    } else setArquivoLocal(f);
+  };
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
   const [titulo, setTitulo] = useState("");
@@ -60,6 +77,10 @@ export function AudioUploadPanel({
     onBusyChange?.(loading);
     return () => onBusyChange?.(false);
   }, [loading, onBusyChange]);
+
+  useEffect(() => {
+    onResultadoChange?.(resumo !== null);
+  }, [resumo, onResultadoChange]);
 
   // O usuário pode minimizar enquanto a transcrição roda; ler o desfecho por ref
   // evita usar o estado congelado no momento do clique.
@@ -104,6 +125,7 @@ export function AudioUploadPanel({
     setTranscricao("");
     setErro("");
     setVerTranscricao(false);
+    setArquivo(null);
   };
 
   const docCompleto = () => `# ${titulo}\n\n${resumo ?? ""}`;
@@ -226,6 +248,7 @@ export function AudioUploadPanel({
             Repositório (Reuniões).
           </p>
 
+          {!controlado && (
           <div>
             <label className="dark:text-dark-200 text-xs-plus mb-1 block font-medium text-gray-600">
               Arquivo de áudio ou vídeo{" "}
@@ -247,6 +270,7 @@ export function AudioUploadPanel({
               />
             </label>
           </div>
+          )}
 
           {erro && (
             <div className="text-xs-plus rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400">

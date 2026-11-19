@@ -24,7 +24,8 @@ import { nomesDeParticipantes } from "@/utils/memoriaVault";
 import { gerarTranscricaoApi } from "@/services/api/transcricao";
 
 // ----------------------------------------------------------------------
-// Conteúdo da aba "Transcrições" do UploadModal.
+// Fluxo "Ata de reunião (transcrição)" da aba Arquivo do UploadModal. Com
+// `arquivo` controlado (ArquivoUploadPanel), o seletor de arquivo fica de fora.
 // ----------------------------------------------------------------------
 
 const ACCEPT = ".txt,.md,.markdown,.pdf,.docx,.csv,.json,.log";
@@ -44,6 +45,12 @@ export interface TranscricaoUploadPanelProps {
   minimizado?: boolean;
   onFinished?: (resultado: { titulo: string; salvo: boolean }) => void;
   onFailed?: (mensagem: string) => void;
+  /** Arquivo escolhido fora do painel (dropzone único). `undefined` = não controlado. */
+  arquivo?: File | null;
+  /** Pede ao dono do arquivo controlado para limpá-lo. */
+  onLimparArquivo?: () => void;
+  /** Avisa quando o resultado está na tela (o dono esconde o dropzone). */
+  onResultadoChange?: (temResultado: boolean) => void;
 }
 
 export function TranscricaoUploadPanel({
@@ -51,8 +58,18 @@ export function TranscricaoUploadPanel({
   minimizado,
   onFinished,
   onFailed,
+  arquivo: arquivoControlado,
+  onLimparArquivo,
+  onResultadoChange,
 }: TranscricaoUploadPanelProps) {
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  const controlado = arquivoControlado !== undefined;
+  const [arquivoLocal, setArquivoLocal] = useState<File | null>(null);
+  const arquivo = controlado ? arquivoControlado : arquivoLocal;
+  const setArquivo = (f: File | null) => {
+    if (controlado) {
+      if (!f) onLimparArquivo?.();
+    } else setArquivoLocal(f);
+  };
   const [texto, setTexto] = useState("");
   const [instrucoes, setInstrucoes] = useState("");
 
@@ -67,6 +84,10 @@ export function TranscricaoUploadPanel({
     onBusyChange?.(loading);
     return () => onBusyChange?.(false);
   }, [loading, onBusyChange]);
+
+  useEffect(() => {
+    onResultadoChange?.(ata !== null);
+  }, [ata, onResultadoChange]);
 
   // O usuário pode minimizar enquanto a ATA é gerada; ler o desfecho por ref
   // evita usar o estado congelado no momento do clique.
@@ -114,6 +135,8 @@ export function TranscricaoUploadPanel({
     setAta(null);
     setTitulo("");
     setErro("");
+    setTexto("");
+    setArquivo(null);
   };
 
   const docCompleto = () => `# ${titulo}\n\n${ata ?? ""}`;
@@ -218,9 +241,10 @@ export function TranscricaoUploadPanel({
             existentes.
           </p>
 
+          {!(controlado && arquivo) && (
           <div>
             <label className="dark:text-dark-200 text-xs-plus mb-1 block font-medium text-gray-600">
-              Cole a transcrição da reunião
+              {controlado ? "— ou — cole a transcrição da reunião" : "Cole a transcrição da reunião"}
             </label>
             <MemoriaTextarea
               value={texto}
@@ -230,7 +254,9 @@ export function TranscricaoUploadPanel({
               className="form-textarea dark:border-dark-500 dark:bg-dark-800 dark:text-dark-100 w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-400"
             />
           </div>
+          )}
 
+          {!controlado && (
           <div>
             <label className="dark:text-dark-200 text-xs-plus mb-2 block font-medium text-gray-600">
               — ou — envie um arquivo{" "}
@@ -251,6 +277,7 @@ export function TranscricaoUploadPanel({
               </span>
             </div>
           </div>
+          )}
 
           <div>
             <label className="dark:text-dark-200 text-xs-plus mb-1 block font-medium text-gray-600">

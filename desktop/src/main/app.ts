@@ -5,9 +5,11 @@ import {
   ABERTO_NO_LOGIN,
   argumentosDoApp,
   flagRecusada,
+  idDoAppNaBarra,
   separarPerfilDeDesenvolvimento,
   URL_DEV,
 } from "./config";
+import { reabrirForaDoConteinerSePreciso } from "./contencao";
 import { deepLinkNoArgv, registrarProtocolo, tratarDeepLink } from "./deepLink";
 import { registrarIpc } from "./ipc";
 import {
@@ -23,7 +25,7 @@ import { configurarPermissoes } from "./permissoes";
 import { preferencias } from "./preferencias";
 import { servirPreviasNaSessaoPrincipal } from "./previa";
 import { registrarEsquemaPrivilegiado, servirRenderer } from "./protocolo";
-import { aplicarAtalho, aplicarInicioComWindows, liberarAtalhos, notificar } from "./recursosDesktop";
+import { aplicarInicioComWindows, notificar } from "./recursosDesktop";
 import { iniciarAgenteNaAbertura } from "./servicos/agente";
 import {
   aoMudarBackend,
@@ -44,11 +46,19 @@ if (app.isPackaged && flagRecusada(argumentosDoApp(process.argv))) {
   app.exit(1);
 }
 
-app.setAppUserModelId("com.oracle.desktop");
+app.setAppUserModelId(idDoAppNaBarra());
 separarPerfilDeDesenvolvimento();
 registrarEsquemaPrivilegiado();
 
-if (!app.requestSingleInstanceLock()) {
+// Dentro do contêiner de outro app (ex.: aberto pelo Claude Code), as
+// gravações em %APPDATA% seriam desviadas e o perfil se dividiria em dois
+// (ver contencao.ts). Reabre fora e encerra ANTES de pegar a trava de
+// instância única, para a cópia de fora poder pegá-la.
+const reabrindoForaDoConteiner = !argumentosDoApp(process.argv).includes("--sair") && reabrirForaDoConteinerSePreciso();
+
+if (reabrindoForaDoConteiner) {
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) {
   // Já há um Oracle aberto: ele recebe `second-instance` e vem para a frente.
   app.quit();
 } else if (argumentosDoApp(process.argv).includes("--sair")) {
@@ -85,7 +95,6 @@ if (!app.requestSingleInstanceLock()) {
       aoIrParaBandeja: () =>
         notificar("O Oracle continua aberto", "Ele está na bandeja do Windows. Para sair, use “Sair do Oracle” no ícone."),
     });
-    aplicarAtalho(prefs);
 
     // Aberto pelo Windows no login com "iniciar na bandeja": a janela nasce oculta.
     const win = criarJanelaPrincipal({ oculta: ABERTO_NO_LOGIN && prefs.iniciarNaBandeja });
@@ -113,7 +122,6 @@ if (!app.requestSingleInstanceLock()) {
     if (encerrando) return;
     e.preventDefault();
     encerrando = true;
-    liberarAtalhos();
     destruirBandeja();
     void pararBackend()
       .catch((err) => console.error("[backend] ao parar:", err))

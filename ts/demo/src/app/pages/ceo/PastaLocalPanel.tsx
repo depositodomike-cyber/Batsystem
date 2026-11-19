@@ -169,8 +169,10 @@ export function PastaLocalPanel() {
       )}
 
       <p className="dark:text-dark-300 text-xs-plus mt-4 text-gray-400">
-        A pasta é lida localmente pelo navegador — nenhum arquivo é enviado a
-        servidores. A escolha vale para o Grafo e a Lista do mesmo contexto.
+        Os arquivos continuam só na pasta do computador. O Oracle lê o texto
+        das notas e documentos para o Grafo, a Lista e a IA (PDF e DOCX são
+        convertidos em texto no servidor, sem guardar o arquivo). A escolha vale
+        para o Grafo e a Lista do mesmo contexto.
       </p>
     </div>
   );

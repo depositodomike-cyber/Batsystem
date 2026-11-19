@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AcoesConectoresService } from './acoes-conectores.service';
 import { ConectoresController } from './conectores.controller';
 import { ConectoresService } from './conectores.service';
 import { SlackController } from './slack.controller';
@@ -26,6 +27,7 @@ import { AcessoConectores } from './acesso-conectores';
     DriveController,
   ],
   providers: [
+    AcoesConectoresService,
     ConectoresService,
     SlackOauthService,
     SlackApiService,
@@ -38,6 +40,7 @@ import { AcessoConectores } from './acesso-conectores';
     AcessoConectores,
   ],
   exports: [
+    AcoesConectoresService,
     ConectoresService,
     SlackApiService,
     OauthProviderService,

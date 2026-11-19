@@ -14,8 +14,6 @@ export interface PreferenciasDesktop {
   iniciarComWindows: boolean;
   /** Ao iniciar com o Windows, abrir direto na bandeja. */
   iniciarNaBandeja: boolean;
-  /** Atalho global para mostrar/esconder (formato Electron Accelerator; "" = nenhum). */
-  atalhoGlobal: string;
   /** Iniciar o Oracle Local Agent (se pareado) quando o app abre. Desligado por
    * padrão: o agente controla o computador, então ligá-lo é escolha explícita. */
   iniciarAgente: boolean;
@@ -27,7 +25,6 @@ export const PADRAO: PreferenciasDesktop = {
   fecharParaBandeja: true,
   iniciarComWindows: false,
   iniciarNaBandeja: true,
-  atalhoGlobal: "CommandOrControl+Alt+O",
   iniciarAgente: false,
   notificacoes: true,
 };
@@ -57,23 +54,7 @@ export function validar(p: unknown): Partial<PreferenciasDesktop> {
   for (const k of ["fecharParaBandeja", "iniciarComWindows", "iniciarNaBandeja", "iniciarAgente", "notificacoes"] as const) {
     if (typeof o[k] === "boolean") out[k] = o[k] as boolean;
   }
-  if (typeof o.atalhoGlobal === "string" && atalhoAceitavel(o.atalhoGlobal)) {
-    out.atalhoGlobal = o.atalhoGlobal;
-  }
   return out;
-}
-
-const MODIFICADORES = /^(CommandOrControl|CmdOrCtrl|Control|Ctrl|Alt|Option|AltGr|Shift|Super|Meta)$/i;
-
-/**
- * Vazio (desliga) ou com pelo menos um modificador: um atalho global de tecla
- * solta (ex.: "A") roubaria a tecla de todos os programas (GD-16).
- */
-export function atalhoAceitavel(a: string): boolean {
-  if (a === "") return true;
-  if (a.length > 64) return false;
-  const partes = a.split("+");
-  return partes.length >= 2 && partes.slice(0, -1).some((p) => MODIFICADORES.test(p)) && partes.at(-1) !== "";
 }
 
 export function salvarPreferencias(parcial: Partial<PreferenciasDesktop>): PreferenciasDesktop {

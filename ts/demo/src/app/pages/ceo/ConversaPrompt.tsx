@@ -89,7 +89,8 @@ export default function ConversaPrompt() {
   const repositorioId = useRepositorioAtivo()?.id ?? undefined;
 
   const [titulo, setTitulo] = useState("Nova conversa");
-  const [modo, setModo] = useState<ModoBusca>("vault");
+  // A fonte é sempre decidida pela IA (repositório ou web).
+  const modo: ModoBusca = "auto";
   const [messages, setMessages] = useState<ConversaMessage[]>([]);
   const [loading, setLoading] = useState(!!conversaId);
   const [pending, setPending] = useState(false);
@@ -101,7 +102,6 @@ export default function ConversaPrompt() {
     if (!conversaId) {
       setTitulo("Nova conversa");
       setMessages([]);
-      setModo("vault");
       setLoading(false);
       return;
     }
@@ -116,11 +116,6 @@ export default function ConversaPrompt() {
       .then((c) => {
         if (cancel) return;
         setTitulo(c.title);
-        setModo(
-          c.modo === "web" || c.modo === "auto" || c.modo === "vault"
-            ? c.modo
-            : "vault",
-        );
         setMessages(c.messages);
       })
       .catch(() => {
@@ -172,7 +167,7 @@ export default function ConversaPrompt() {
     setPending(true);
 
     try {
-      const referencia = modo !== "web" ? coletarReferencia() : undefined;
+      const referencia = coletarReferencia();
       const r = await perguntarPromptApi({
         texto: trimmed,
         modo,
@@ -286,9 +281,6 @@ export default function ConversaPrompt() {
         <PromptBar
           placeholder={
             messages.length ? `Continuar “${titulo}”…` : "Digite sua mensagem…"
-          }
-          hint={
-            modo === "web" ? "Web" : modo === "auto" ? "Auto" : "Repositório"
           }
           onSubmit={(t) => void handleSubmit(t)}
         />

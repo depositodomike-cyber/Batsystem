@@ -1753,6 +1753,9 @@ model AprovacaoAcao {
   /// Parecer do revisor de segurança (consultivo; não autoriza nada).
   revisao       Json?
   status        AprovacaoStatus @default(pendente)
+  /// SR-05a: aprovada pela dispensa "não perguntar de novo" do dono, sem clique.
+  /// O gateway confere a dispensa de novo quando isto é true.
+  lembrada      Boolean         @default(false)
   /// Motivo informado ao negar.
   motivo        String?
   expiraEm      DateTime
@@ -2044,6 +2047,10 @@ model PoliticaDesktop {
   dominios     String[] @default([])
   /// Apelidos por app autorizado: { appId: ["zap", ...] } (só resolvem nomes; não ampliam nada).
   apelidos     Json     @default("{}")
+  /// Apps (ids do inventário) que o dono aprovou fechar "sem perguntar de novo".
+  /// Só vale para fechar_aplicativo; a aprovação continua sendo gravada e
+  /// auditada, e o risco segue "alto" para o agente.
+  fecharSemPerguntar String[] @default([])
   /// O dono quer o agente iniciando com o Windows (vale após confirmação local, SR-35).
   autoinicio   Boolean  @default(false)
   /// Dias de retenção do histórico de operações.

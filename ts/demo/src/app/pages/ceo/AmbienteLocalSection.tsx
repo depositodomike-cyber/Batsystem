@@ -524,7 +524,7 @@ function ComandosConhecidos() {
       </div>
       <p className="dark:text-dark-300 mt-4 text-xs text-gray-500">
         Se o ditado entender errado o nome de um app (ex.: “firma” em vez de Figma), o Oracle corrige pela lista de
-        aplicativos deste computador. Para nomes difíceis, cadastre apelidos em Aplicativos autorizados. Fechar apps,
+        aplicativos deste computador. Para nomes difíceis, cadastre apelidos em Aplicativos autorizados. Fechar apps (até você marcar “não perguntar de novo” para um app),
         desligar e sites fora da lista sempre pedem confirmação; “Desfazer” fecha um app aberto por engano.
       </p>
     </SectionCard>
@@ -626,6 +626,25 @@ function Aplicativos({
                       observável
                     </label>
                   </div>
+                  {autorizado && politica.fecharSemPerguntar?.includes(a.id) && (
+                    <p className="dark:text-dark-200 flex w-full items-center gap-2 text-xs text-gray-600">
+                      Fecha sem perguntar (você aprovou no chat).
+                      <button
+                        type="button"
+                        className="text-primary-600 dark:text-primary-400 font-medium hover:underline"
+                        onClick={() =>
+                          void alterar(
+                            {
+                              fecharSemPerguntar: (politica.fecharSemPerguntar ?? []).filter((x) => x !== a.id),
+                            },
+                            false,
+                          )
+                        }
+                      >
+                        Voltar a perguntar
+                      </button>
+                    </p>
+                  )}
                   {autorizado && (
                     <ApelidosApp
                       valor={politica.apelidos?.[a.id] ?? []}

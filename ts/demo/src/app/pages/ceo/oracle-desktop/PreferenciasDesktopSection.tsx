@@ -14,30 +14,22 @@ import { SectionCard, ToggleRow } from "../configuracoes-ui";
 
 // ----------------------------------------------------------------------
 // Configurações > Oracle Desktop (só no app): comportamento da janela, início
-// com o Windows, atalho global, notificações e o Oracle Local Agent.
+// com o Windows, notificações e o Oracle Local Agent.
 // ----------------------------------------------------------------------
 
 export function PreferenciasDesktopCard() {
   const [p, setP] = useState<PreferenciasDesktop | null>(null);
-  const [atalho, setAtalho] = useState("");
 
   useEffect(() => {
     void ponteDesktop()
       ?.preferencias.obter()
-      .then((v) => {
-        setP(v);
-        setAtalho(v?.atalhoGlobal ?? "");
-      });
+      .then((v) => setP(v));
   }, []);
 
   const salvar = async (parcial: Partial<PreferenciasDesktop>) => {
     const r = await ponteDesktop()?.preferencias.salvar(parcial);
     if (!r) return;
     setP(r);
-    setAtalho(r.atalhoGlobal);
-    if (r.atalhoOk === false) {
-      toast.error("Esse atalho não pôde ser usado (inválido ou já usado por outro programa).");
-    }
   };
 
   if (!p) return null;
@@ -76,33 +68,6 @@ export function PreferenciasDesktopCard() {
         checked={p.notificacoes}
         onChange={(v) => void salvar({ notificacoes: v })}
       />
-      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-        <div className="min-w-0">
-          <p className="dark:text-dark-100 text-sm font-medium text-gray-800">Atalho global</p>
-          <p className="dark:text-dark-300 text-xs-plus mt-0.5 text-gray-500">
-            Mostra ou esconde o Oracle de qualquer lugar. Ex.: CommandOrControl+Alt+O. Vazio
-            desliga.
-          </p>
-        </div>
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void salvar({ atalhoGlobal: atalho.trim() });
-          }}
-        >
-          <input
-            value={atalho}
-            onChange={(e) => setAtalho(e.target.value)}
-            maxLength={64}
-            aria-label="Atalho global"
-            className="dark:border-dark-450 dark:bg-dark-800 dark:text-dark-100 h-8 w-56 rounded-lg border border-gray-300 bg-white px-2 font-mono text-xs text-gray-800"
-          />
-          <Button type="submit" variant="flat" className="h-8 px-3 text-xs">
-            Salvar
-          </Button>
-        </form>
-      </div>
     </SectionCard>
   );
 }

@@ -65,6 +65,25 @@ export function pastaRecursos(): string {
     : path.resolve(__dirname, "../../recursos");
 }
 
+/**
+ * Ícone das janelas (barra de tarefas e Alt+Tab). No Windows usa o .ico, que
+ * traz todos os tamanhos (16–256): com o .png único o Windows reduz uma
+ * imagem de 512 px e, sem ícone válido, cai no ícone do Electron.
+ */
+export function caminhoIconeJanela(): string {
+  return path.join(pastaRecursos(), process.platform === "win32" ? "icon.ico" : "icon.png");
+}
+
+/**
+ * Identidade do app na barra de tarefas (AppUserModelID). O instalado usa o
+ * mesmo id do atalho criado pelo instalador (`build.appId`); o modo de
+ * desenvolvimento roda no electron.exe e usa um id próprio, para não herdar o
+ * ícone do Electron nem se misturar com o Oracle instalado.
+ */
+export function idDoAppNaBarra(): string {
+  return app.isPackaged ? "com.oracle.desktop" : "com.oracle.desktop.dev";
+}
+
 /** Aberto pelo Windows no login (iniciar com o Windows). */
 export const ABERTO_NO_LOGIN = ARGS.includes("--oracle-bandeja");
 

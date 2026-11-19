@@ -27,13 +27,10 @@ export type PreferenciasDesktop = {
   fecharParaBandeja: boolean;
   iniciarComWindows: boolean;
   iniciarNaBandeja: boolean;
-  atalhoGlobal: string;
   iniciarAgente: boolean;
   notificacoes: boolean;
   /** App instalado (iniciar com o Windows só vale nele). */
   instalado: boolean;
-  /** Resposta do salvar: o atalho foi aceito pelo Windows. */
-  atalhoOk?: boolean;
 };
 
 export type EstadoAgenteDesktop = {

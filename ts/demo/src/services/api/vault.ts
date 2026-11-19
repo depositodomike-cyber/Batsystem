@@ -24,6 +24,22 @@ export async function syncVaultBatch(
   return data;
 }
 
+/**
+ * POST /ai/vault/extrair — texto de um PDF/DOCX de uma pasta conectada.
+ * Não grava nada no servidor; quem chama guarda o resultado.
+ */
+export async function extrairTextoVaultApi(
+  arquivo: File,
+): Promise<{ texto: string; truncado: boolean }> {
+  const form = new FormData();
+  form.append("arquivo", arquivo, arquivo.name);
+  const { data } = await axios.post<{ texto: string; truncado: boolean }>(
+    "/ai/vault/extrair",
+    form,
+  );
+  return data;
+}
+
 /** POST /ai/vault/sync/finalize — poda as notas que saíram da pasta. */
 export async function finalizeVaultSync(
   paths: string[],

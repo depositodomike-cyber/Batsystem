@@ -69,11 +69,11 @@ const connectorCatalog: Connector[] = [
   { id: "instagram", rank: 53, name: "Instagram", category: "comunicacao", objective: "Publicação em redes sociais", permissions: ["Publicar posts", "Publicar stories", "Enviar mensagens diretas"], brand: "#e4405f", initials: "Ig", isNew: true },
 
   // E-mail — conectam de verdade via OAuth (backend: src/conectores).
-  { id: "gmail", rank: 54, name: "Gmail", category: "email", objective: "E-mail corporativo (Google)", permissions: ["Ler e-mails (somente leitura)", "Salvar e-mails no Repositório", "Acessar a conta autorizada"], brand: "#ea4335", initials: "M", oauth: true, isNew: true },
-  { id: "outlook", rank: 55, name: "Outlook", category: "email", objective: "E-mail corporativo (Microsoft 365)", permissions: ["Ler e-mails (somente leitura)", "Salvar e-mails no Repositório", "Acessar a conta autorizada"], brand: "#0072c6", initials: "O", oauth: true, isNew: true },
+  { id: "gmail", rank: 54, name: "Gmail", category: "email", objective: "E-mail corporativo (Google)", permissions: ["Ler e-mails", "Enviar e responder e-mails pelo Assistente (sempre com sua aprovação)", "Salvar e-mails no Repositório", "Acessar a conta autorizada"], brand: "#ea4335", initials: "M", oauth: true, isNew: true },
+  { id: "outlook", rank: 55, name: "Outlook", category: "email", objective: "E-mail corporativo (Microsoft 365)", permissions: ["Ler e-mails", "Enviar e responder e-mails pelo Assistente (sempre com sua aprovação)", "Salvar e-mails no Repositório", "Acessar a conta autorizada"], brand: "#0072c6", initials: "O", oauth: true, isNew: true },
 
   // Agenda — OAuth real (backend: src/conectores/agenda.controller.ts).
-  { id: "google-calendar", rank: 56, name: "Google Calendar", category: "agenda", objective: "Agenda e reuniões", permissions: ["Ler agenda e eventos (somente leitura)", "Salvar eventos no Repositório"], brand: "#1a73e8", initials: "GC", oauth: true, isNew: true },
+  { id: "google-calendar", rank: 56, name: "Google Calendar", category: "agenda", objective: "Agenda e reuniões", permissions: ["Ler agenda e eventos", "Criar eventos pelo Assistente (sempre com sua aprovação)", "Salvar eventos no Repositório"], brand: "#1a73e8", initials: "GC", oauth: true, isNew: true },
 
   // Identidade & Acessos
   { id: "azure-ad", rank: 6, name: "Azure AD", category: "identidade", objective: "Gestão de acessos", permissions: ["Autenticar usuários", "Sincronizar usuários", "Acessar grupos", "Provisionar contas"], brand: "#0078d4", initials: "AD" },

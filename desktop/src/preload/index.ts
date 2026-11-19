@@ -37,7 +37,7 @@ const oracleDesktop = Object.freeze({
     },
   }),
 
-  /** Preferências do app desktop (bandeja, iniciar com o Windows, atalho...). */
+  /** Preferências do app desktop (bandeja, iniciar com o Windows, notificações...). */
   preferencias: Object.freeze({
     obter(): Promise<unknown> {
       return ipcRenderer.invoke("oracle:preferencias:obter");

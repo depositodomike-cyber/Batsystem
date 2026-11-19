@@ -73,6 +73,12 @@ export interface Ferramenta<S extends z.ZodType = z.ZodType> {
    * Fica indisponível nas conversas restritas ao repositório.
    */
   dadosExternos?: boolean;
+  /**
+   * GH-09 (decisão do dono: avisar, não bloquear): se a execução já leu dados
+   * de fora (e-mail, web, Drive…), o pedido de aprovação desta ação vem com
+   * parecer "atenção" e o motivo, mesmo que o revisor diga "seguir".
+   */
+  avisarComDadosExternos?: string;
   executar(entrada: z.output<S>, ctx: ContextoFerramenta): Promise<SaidaFerramenta>;
   /**
    * Frase que o usuário lê no pedido de aprovação ("Salvar 'Plano.md' no
@@ -88,6 +94,18 @@ export interface Ferramenta<S extends z.ZodType = z.ZodType> {
     entrada: z.output<S>,
     ctx: ContextoFerramenta & { execucao: { id: string; etapaId: string } },
   ): Promise<AvaliacaoDinamica>;
+  /**
+   * Aprovação que o dono pediu para LEMBRAR (ex.: "fechar o Spotify sem
+   * perguntar de novo"). `lembrada` diz se esta entrada já está dispensada de
+   * pedir; `lembrar` grava a dispensa a partir de uma aprovação humana.
+   * A aprovação continua sendo criada e auditada — só não espera o clique.
+   */
+  aprovacaoLembrada?: {
+    /** `ctx.execucao` traz a execução e a etapa atuais (dispensa só em execução limpa). */
+    lembrada(entrada: z.output<S>, ctx: ContextoFerramenta): Promise<boolean>;
+    /** `resumoAprovado`: o texto que o dono viu e aprovou (amarra o app exato). */
+    lembrar(entrada: z.output<S>, ctx: ContextoFerramenta, resumoAprovado: string): Promise<boolean>;
+  };
   /** Versão da entrada que pode ir para etapa/auditoria (SR-40). */
   redigir?(entrada: z.output<S>): Record<string, unknown>;
   /** Versão da saída que pode ser gravada na etapa (SR-40/GA-04). */

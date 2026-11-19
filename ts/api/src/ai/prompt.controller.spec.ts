@@ -239,6 +239,19 @@ describe('POST /ai/prompt (caracterização)', () => {
       expect(ctx.conversas.persistPromptTurn.mock.calls[0][0].modo).toBe('auto');
     });
 
+    it('com anexo, fica no Repositório sem classificar', async () => {
+      const ctx = montar();
+      const r = await perguntar(
+        ctx,
+        { texto: 'resuma', modo: 'auto' },
+        { arquivo: { originalname: 'doc.txt', buffer: Buffer.from('abc'), size: 3 } },
+      );
+      expect(ctx.ai.completar).toHaveBeenCalledTimes(1);
+      expect(ctx.ai.completar.mock.calls[0][2]).toBe(SYSTEM_VAULT);
+      expect(r.origem).toBe('vault');
+      expect(r.fontes).toEqual(['Anexo: doc.txt']);
+    });
+
     it('cai na Memória quando o classificador falha', async () => {
       const ctx = montar();
       ctx.ai.completar

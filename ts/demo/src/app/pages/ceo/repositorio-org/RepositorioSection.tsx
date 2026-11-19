@@ -3,22 +3,72 @@ import { CircleStackIcon, EyeIcon } from "@heroicons/react/24/outline";
 
 // Local Imports
 import { Button } from "@/components/ui";
+import { useOrganizacaoAtiva } from "@/app/pages/prototypes/contas/model/context";
 import { SectionCard } from "../configuracoes-ui";
+import { PastaLocalPanel } from "../PastaLocalPanel";
 import { useDocumentosOrg } from "./useDocumentosOrg";
 
 // ----------------------------------------------------------------------
 // Configurações → Geral → Repositório
 //
-// O Repositório da ORGANIZAÇÃO: a base de conhecimento compartilhada. A tela
-// mantém a anatomia da antiga seção de pasta (cartão da seção, card do
-// repositório com ícone, chip "Ativo", subtítulo e ação à direita), mas nada
-// aqui fala de pasta — a pasta local do protótipo mora no rodapé da sidebar
-// (`PastaLocalButton`) e não compartilha dado com esta tela.
+// Numa ORGANIZAÇÃO, o Repositório é a pasta local escolhida para cada
+// repositório (como era antes da base no servidor): o grafo, a lista e a IA
+// leem dela. Documentos que já tinham sido enviados ao servidor continuam
+// visíveis em "Visualizar arquivos", mas não há novos envios por aqui.
 //
-// "Visualizar arquivos" abre a listagem própria (`RepositorioArquivos`) no
-// mesmo layout de Configurações, via `?vista=arquivos`.
+// No escopo PESSOAL segue a base de conhecimento no servidor
+// (`RepositorioArquivos`, via `?vista=arquivos`).
 
 export function RepositorioSection({
+  onVisualizarArquivos,
+}: {
+  onVisualizarArquivos: () => void;
+}) {
+  const organizacao = useOrganizacaoAtiva();
+  return organizacao ? (
+    <RepositorioDaOrganizacao onVisualizarArquivos={onVisualizarArquivos} />
+  ) : (
+    <RepositorioPessoal onVisualizarArquivos={onVisualizarArquivos} />
+  );
+}
+
+function RepositorioDaOrganizacao({
+  onVisualizarArquivos,
+}: {
+  onVisualizarArquivos: () => void;
+}) {
+  const { documentos, carregando } = useDocumentosOrg();
+  const enviados = documentos.length;
+
+  return (
+    <SectionCard
+      titulo="Repositório"
+      descricao="Escolha a pasta do computador de cada repositório da organização. O Oracle lê as notas .md e os documentos (PDF, DOCX, TXT, CSV, JSON) dessa pasta."
+    >
+      <PastaLocalPanel />
+
+      {!carregando && enviados > 0 && (
+        <div className="dark:border-dark-500 mt-4 flex flex-col gap-3 rounded-xl border border-dashed border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="dark:text-dark-300 text-xs-plus text-gray-500">
+            {enviados === 1
+              ? "1 documento foi enviado ao servidor antes da pasta local. Ele continua disponível para a IA."
+              : `${enviados} documentos foram enviados ao servidor antes da pasta local. Eles continuam disponíveis para a IA.`}
+          </p>
+          <Button
+            variant="flat"
+            onClick={onVisualizarArquivos}
+            className="h-9 shrink-0 gap-1.5 rounded-lg"
+          >
+            <EyeIcon className="size-4.5" />
+            Ver documentos enviados
+          </Button>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
+function RepositorioPessoal({
   onVisualizarArquivos,
 }: {
   onVisualizarArquivos: () => void;

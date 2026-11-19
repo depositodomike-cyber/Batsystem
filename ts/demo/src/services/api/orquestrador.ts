@@ -259,7 +259,7 @@ export async function orquestrarApi(
  */
 export async function decidirAprovacaoApi(
   aprovacaoId: string,
-  p: { aprovar: boolean; motivo?: string },
+  p: { aprovar: boolean; motivo?: string; lembrar?: boolean },
   cb: OrquestrarCallbacks = {},
 ): Promise<DesfechoOrquestrador> {
   const res = await fetch(
@@ -267,7 +267,11 @@ export async function decidirAprovacaoApi(
     {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify({ aprovar: p.aprovar, ...(p.motivo ? { motivo: p.motivo } : {}) }),
+      body: JSON.stringify({
+        aprovar: p.aprovar,
+        ...(p.motivo ? { motivo: p.motivo } : {}),
+        ...(p.aprovar && p.lembrar ? { lembrar: true } : {}),
+      }),
     },
   );
   if (!res.ok) throw await erroDaResposta(res);

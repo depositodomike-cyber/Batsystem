@@ -130,7 +130,7 @@ export class OrquestradorController {
   ): Promise<void> {
     this.exigirAtivo();
     await this.comSse(res, (enviar) =>
-      this.orquestrador.decidir(user, id, dto.aprovar, dto.motivo, enviar),
+      this.orquestrador.decidir(user, id, dto.aprovar, dto.motivo, enviar, dto.lembrar === true),
     );
   }
 

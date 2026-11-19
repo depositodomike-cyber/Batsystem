@@ -19,6 +19,7 @@ import {
   type ModalState,
 } from "@/components/shared/ConfirmModal";
 import { formatDate } from "@/utils/arquivos";
+import { useOrganizacaoAtiva } from "@/app/pages/prototypes/contas/model/context";
 import {
   useDocumentosOrg,
   usePodeGerenciarRepositorio,
@@ -42,6 +43,10 @@ const ACCEPT = ".txt,.md,.markdown,.pdf,.docx,.csv,.json,.log";
 export function RepositorioArquivos({ onVoltar }: { onVoltar: () => void }) {
   const { documentos, carregando, erro, enviar, remover } = useDocumentosOrg();
   const podeGerenciar = usePodeGerenciarRepositorio();
+  // Numa organização o Repositório é a pasta local: a lista mostra só o que
+  // já tinha sido enviado (e permite remover), sem novos envios.
+  const organizacao = useOrganizacaoAtiva();
+  const podeEnviar = podeGerenciar && !organizacao;
   const inputRef = useRef<HTMLInputElement>(null);
   const [busca, setBusca] = useState("");
   const [arrastando, setArrastando] = useState(false);
@@ -81,7 +86,7 @@ export function RepositorioArquivos({ onVoltar }: { onVoltar: () => void }) {
   const aoSoltar = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setArrastando(false);
-    if (!podeGerenciar) return;
+    if (!podeEnviar) return;
     if (e.dataTransfer.files.length) enviarArquivos(e.dataTransfer.files);
   };
 
@@ -109,7 +114,7 @@ export function RepositorioArquivos({ onVoltar }: { onVoltar: () => void }) {
     <div
       className="dark:border-dark-600 dark:bg-dark-700 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6"
       onDragOver={(e) => {
-        if (!podeGerenciar) return;
+        if (!podeEnviar) return;
         e.preventDefault();
         setArrastando(true);
       }}
@@ -131,10 +136,12 @@ export function RepositorioArquivos({ onVoltar }: { onVoltar: () => void }) {
             Repositório
           </h3>
           <p className="dark:text-dark-300 mt-0.5 text-sm text-gray-500">
-            Documentos que fazem parte da sua base de conhecimento.
+            {organizacao
+              ? "Documentos enviados antes da pasta local. Para adicionar, coloque o arquivo na pasta do repositório."
+              : "Documentos que fazem parte da sua base de conhecimento."}
           </p>
         </div>
-        {podeGerenciar && (
+        {podeEnviar && (
           <Button
             color="primary"
             onClick={abrirUpload}
@@ -196,7 +203,7 @@ export function RepositorioArquivos({ onVoltar }: { onVoltar: () => void }) {
         <EstadoVazio
           buscando={buscando}
           arrastando={arrastando}
-          podeGerenciar={podeGerenciar}
+          podeGerenciar={podeEnviar}
           onUpload={abrirUpload}
         />
       ) : (

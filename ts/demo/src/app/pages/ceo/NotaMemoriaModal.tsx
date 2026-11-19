@@ -32,6 +32,7 @@ import {
   type VaultFalha,
 } from "@/utils/memoriaVault";
 import { syncVaultBatch } from "@/services/api/vault";
+import { ehNotaMd, ehTextoEstruturado } from "./memoria-inventario";
 import { isFeatureTemporarilyDisabled } from "@/app/data/temporarilyDisabledFeatures";
 
 // ----------------------------------------------------------------------
@@ -129,7 +130,10 @@ export function NotaMemoriaModal({
 
   // Derivado, e não um `useState("ler")`: os pontos que inicializam `modo`
   // ficam intactos, então religar a flag devolve o comportamento de antes.
-  const modoEfetivo = SEM_EDICAO ? "ler" : modo;
+  // PDF, DOCX, TXT… da pasta: só leitura (o texto vem extraído do arquivo).
+  const somenteLeitura = !!path && !ehNotaMd(path);
+  const modoEfetivo = SEM_EDICAO || somenteLeitura ? "ler" : modo;
+  const semEdicao = SEM_EDICAO || somenteLeitura;
   const listaTags = tags ?? [];
 
   const pronto = !!path && salvo?.path === path;
@@ -141,9 +145,17 @@ export function NotaMemoriaModal({
   // O ponteiro vem do texto EM DISCO (`salvo`), nunca do buffer do editor: se a
   // edição voltar a ser possível, uma alteração não salva que apague o
   // frontmatter não pode mudar o que se exporta.
-  const nomeOriginal = pronto ? nomeDoOriginalNaNota(salvo!.texto) : null;
-  const caminhoOriginal =
-    path && nomeOriginal ? caminhoIrmao(path, nomeOriginal) : null;
+  // Documento somente leitura: o "original" é o próprio arquivo.
+  const nomeOriginal = somenteLeitura
+    ? (path!.split("/").pop() ?? null)
+    : pronto
+      ? nomeDoOriginalNaNota(salvo!.texto)
+      : null;
+  const caminhoOriginal = somenteLeitura
+    ? path
+    : path && nomeOriginal
+      ? caminhoIrmao(path, nomeOriginal)
+      : null;
 
   const semSuporte = !memoriaVaultSupported();
   // Guarda o CAMINHO que se confirmou ausente, não um booleano — mesma proteção
@@ -350,9 +362,14 @@ export function NotaMemoriaModal({
                     {/* Faixa acima do corpo: com a edição desligada ela mostra
                         as tags do conteúdo; quando a edição voltar, o seletor
                         "Editar / Ler" reaparece no começo da mesma linha. */}
-                    {(!SEM_EDICAO || listaTags.length > 0) && (
+                    {(!semEdicao || listaTags.length > 0 || somenteLeitura) && (
                       <div className="mb-3 flex flex-wrap items-center gap-2">
-                        {!SEM_EDICAO && (
+                        {somenteLeitura && (
+                          <Badge variant="soft" color="info" className="text-tiny">
+                            Somente leitura · texto extraído do arquivo
+                          </Badge>
+                        )}
+                        {!semEdicao && (
                           <div className="dark:bg-dark-800 flex w-fit gap-1 rounded-lg bg-gray-100 p-1">
                             {(["editar", "ler"] as const).map((m) => (
                               <button
@@ -400,7 +417,11 @@ export function NotaMemoriaModal({
                       />
                     ) : (
                       <div className="dark:border-dark-600 dark:bg-dark-800 h-[55vh] overflow-y-auto rounded-lg border border-gray-200 bg-white px-4 py-2">
-                        <MarkdownView>{conteudo}</MarkdownView>
+                        <MarkdownView>
+                          {somenteLeitura && path && ehTextoEstruturado(path)
+                            ? "```\n" + conteudo + "\n```"
+                            : conteudo}
+                        </MarkdownView>
                       </div>
                     )}
                   </>
@@ -438,7 +459,7 @@ export function NotaMemoriaModal({
                       ) : (
                         <ArrowDownTrayIcon className="size-4" />
                       )}
-                      Exportar arquivo original
+                      {somenteLeitura ? "Baixar arquivo" : "Exportar arquivo original"}
                     </Button>
                   )}
                   <Button
@@ -448,7 +469,7 @@ export function NotaMemoriaModal({
                   >
                     Fechar
                   </Button>
-                  {!SEM_EDICAO && (
+                  {!semEdicao && (
                     <Button
                       color="primary"
                       onClick={salvar}

@@ -29,7 +29,7 @@ import { criarRelacao, removerRelacao } from "./grafo-relacoes";
 import { avisarFalhaAoSalvarNaMemoria } from "./memoria-conteudo";
 import {
   escolherPastaContexto,
-  lerArquivosMd,
+  lerArquivosRepositorio,
   notasParaVault,
   parseNotaMd,
   pastaContextoSalva,
@@ -409,7 +409,7 @@ export default function MemoriaGrafo() {
       setLoading(true);
       setCopiaSomenteLeitura(pastaEhCopia(handle));
       try {
-        const files = await lerArquivosMd(handle);
+        const files = await lerArquivosRepositorio(handle);
         if (opts?.obsoleto?.()) return;
         // Guardado para remontar o grafo quando a classificação terminar, sem
         // reler a pasta inteira do disco.
@@ -437,8 +437,8 @@ export default function MemoriaGrafo() {
         setFiltros(filtrosIniciais);
         setGraph(unirCamadas(entidades, conteudos));
         if (files.length === 0) {
-          toast("Nenhuma nota .md encontrada", {
-            description: `A pasta “${handle.name}” não tem arquivos .md.`,
+          toast("Nenhum arquivo encontrado", {
+            description: `A pasta “${handle.name}” não tem notas .md nem documentos (PDF, DOCX, TXT, CSV, JSON).`,
           });
         } else {
           toast("Repositório carregado", {
@@ -1787,9 +1787,9 @@ export default function MemoriaGrafo() {
                 <FolderIcon className="size-7 stroke-[1.5]" />
               </span>
               <p className="text-sm text-gray-500 dark:text-slate-300">
-                Escolha a pasta onde ficam as notas{" "}
-                <span className="font-mono">.md</span> do seu Repositório. O
-                grafo é montado a partir dos{" "}
+                Escolha a pasta do seu Repositório: notas{" "}
+                <span className="font-mono">.md</span> e documentos (PDF, DOCX,
+                TXT, CSV, JSON). O grafo é montado a partir dos{" "}
                 <span className="font-mono">[[wikilinks]]</span>, tags e pastas.
               </p>
               <Button onClick={pickFolder} color="primary" className="gap-2">

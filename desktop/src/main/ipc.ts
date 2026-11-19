@@ -8,7 +8,7 @@ import { aguardarRetornoOauth } from "./deepLink";
 import { listarPastasAutorizadas, revogarPasta } from "./permissoes";
 import { abrirPrevia, registrarPreviaEmbutida, validarPrevia } from "./previa";
 import { preferencias, salvarPreferencias, validar } from "./preferencias";
-import { aplicarAtalho, aplicarInicioComWindows, notificar } from "./recursosDesktop";
+import { aplicarInicioComWindows, notificar } from "./recursosDesktop";
 import { estadoAgente, iniciarAgente } from "./servicos/agente";
 import { estadoBackend } from "./servicos/backend";
 import { importarAmbienteDev } from "./servicos/importacao";
@@ -104,17 +104,10 @@ export function registrarIpc(): void {
   onInvoke(CANAIS.preferenciasObter, () => ({ ...preferencias(), instalado: app.isPackaged }));
 
   onInvoke(CANAIS.preferenciasSalvar, (_e, parcial) => {
-    const anterior = preferencias().atalhoGlobal;
     const p = salvarPreferencias(validar(parcial));
     aplicarInicioComWindows(p);
-    let atalhoOk = true;
-    if (p.atalhoGlobal !== anterior) {
-      atalhoOk = aplicarAtalho(p);
-      // Atalho inválido ou já usado por outro programa: volta ao anterior.
-      if (!atalhoOk) aplicarAtalho(salvarPreferencias({ atalhoGlobal: anterior }));
-    }
     void atualizarBandeja();
-    return { ...preferencias(), instalado: app.isPackaged, atalhoOk };
+    return { ...preferencias(), instalado: app.isPackaged };
   });
 
   onInvoke(CANAIS.agenteEstado, () => estadoAgente());

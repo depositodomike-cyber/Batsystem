@@ -179,6 +179,23 @@ export class FerramentasDesktop {
     });
   }
 
+  /**
+   * SR-05a: a dispensa "não perguntar de novo" só vale em execução limpa
+   * (lida do banco) e, quando o pedido veio da palavra de ativação, só se a
+   * etapa for o comando direto conferido (SR-06d).
+   */
+  private async dispensaPermitida(
+    execucaoId: string,
+    etapaId: string,
+    ferramenta: string,
+    entrada: Record<string, unknown>,
+  ): Promise<boolean> {
+    const contexto = await this.politicas.execucaoLimpa(this.prisma, execucaoId, etapaId);
+    if (!contexto?.limpa) return false;
+    if (!contexto.vozAtivacao) return true;
+    return this.gateway.verificarComandoDireto(this.prisma, execucaoId, etapaId, ferramenta, entrada);
+  }
+
   private porApp(op: 'abrir_aplicativo' | 'fechar_aplicativo', nome: string, descricao: string, resumir: (n: string) => string) {
     const avaliar = this.avaliarCom(op);
     const resolver = async (pedido: string, ctx: ContextoFerramenta) => {
@@ -204,6 +221,32 @@ export class FerramentasDesktop {
       resumir: (e) => resumir(e.aplicativo.replace(/programa\s*:/gi, '').replace(/["\\:]/g, ' ').slice(0, 60).trim()),
       redigir: (e) => ({ aplicativo: e.aplicativo }),
       redigirSaida: SAIDA_REDIGIDA,
+      // Só fechar: "não perguntar de novo" vale por app (abrir não pede aprovação).
+      ...(op === 'fechar_aplicativo'
+        ? {
+            aprovacaoLembrada: {
+              // SR-05a: só app dispensado pelo dono, em execução limpa (SR-06/06c)
+              // e, se veio da palavra de ativação, só como comando direto (SR-06b/06d).
+              lembrada: async (e: { aplicativo: string }, ctx: ContextoFerramenta) => {
+                const exec = ctx.execucao;
+                if (!exec?.etapaId) return false;
+                const app = await resolver(e.aplicativo, ctx);
+                if (!(await this.politicas.fecharSemPerguntar(ctx.user.empresaId, ctx.user.id, app.id))) return false;
+                return this.dispensaPermitida(exec.id, exec.etapaId, nome, { aplicativo: e.aplicativo });
+              },
+              // Só a partir de uma aprovação humana do MESMO programa (GH-06),
+              // e nunca a partir de uma execução contaminada ou de voz de terceiros (GH-05).
+              lembrar: async (e: { aplicativo: string }, ctx: ContextoFerramenta, resumoAprovado: string) => {
+                const exec = ctx.execucao;
+                if (!exec?.etapaId) return false;
+                const app = await resolver(e.aplicativo, ctx);
+                if (!resumoAprovado.includes(`Programa: ${app.alvo}`)) return false;
+                if (!(await this.dispensaPermitida(exec.id, exec.etapaId, nome, { aplicativo: e.aplicativo }))) return false;
+                return this.politicas.lembrarFechar(ctx.user.empresaId, ctx.user.id, app.id);
+              },
+            },
+          }
+        : {}),
       avaliar: async (e, ctx) => {
         let app: App;
         try {

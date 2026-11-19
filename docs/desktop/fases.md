@@ -134,6 +134,9 @@ Fora do app instalado, o perfil do Electron fica em `%APPDATA%\Oracle (dev)`, pa
 - **Teste:** um áudio gravado no Electron e enviado ao endpoint voltou 201 com `{texto}`.
 
 ### 4d. Dados do navegador: exportar na web, importar no desktop
+
+> **Removido em 2026-11** (melhorias do Oracle): a migração única não era usada. `migracao.ts`, `OfertaImportacao.tsx` e os cards Exportar/Importar saíram; a seção Oracle Desktop agora só aparece no app. O registro abaixo fica como histórico.
+
 - `pages/ceo/oracle-desktop/migracao.ts`:
   - exporta o localStorage (sem `authToken`) e os IndexedDB `Oracle` e `ceo-memoria` (sem handles de pasta);
   - na importação, só sobrescreve dados existentes se você confirmar.

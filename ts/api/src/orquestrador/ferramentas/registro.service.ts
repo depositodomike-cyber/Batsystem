@@ -9,6 +9,7 @@ import { FerramentasGeracao } from './geracao';
 import { FerramentasConectores } from './conectores';
 import { FerramentasWeb } from './web';
 import { FerramentasDesktop } from './desktop';
+import { FerramentasAcoes } from './acoes';
 import {
   ErroFerramenta,
   type AvaliacaoDinamica,
@@ -31,6 +32,8 @@ export interface PerfilFerramenta {
   permissao: string;
   /** Traz dados de fora do repositório (web, contas conectadas). */
   dadosExternos: boolean;
+  /** Aviso obrigatório na aprovação quando a execução leu dados externos (GH-09). */
+  avisarComDadosExternos?: string;
 }
 
 /**
@@ -57,6 +60,8 @@ export class RegistroFerramentasService {
     web: FerramentasWeb,
     /** Opcional: specs antigos constroem o registro sem o desktop. */
     desktop?: FerramentasDesktop,
+    /** Opcional pelo mesmo motivo: ações do chat (e-mail, agenda, regras). */
+    acoes?: FerramentasAcoes,
   ) {
     for (const f of [
       ...leitura.todas(),
@@ -65,6 +70,7 @@ export class RegistroFerramentasService {
       ...geracao.todas(),
       ...escrita.todas(),
       ...(desktop?.todas() ?? []),
+      ...(acoes?.todas() ?? []),
     ]) {
       this.registrar(f);
     }
@@ -95,7 +101,15 @@ export class RegistroFerramentasService {
 
   perfil(nome: string): PerfilFerramenta | undefined {
     const f = this.ferramentas.get(nome);
-    return f && { nome: f.nome, risco: f.risco, permissao: f.permissao, dadosExternos: !!f.dadosExternos };
+    return (
+      f && {
+        nome: f.nome,
+        risco: f.risco,
+        permissao: f.permissao,
+        dadosExternos: !!f.dadosExternos,
+        ...(f.avisarComDadosExternos ? { avisarComDadosExternos: f.avisarComDadosExternos } : {}),
+      }
+    );
   }
 
   /**
@@ -159,6 +173,44 @@ ${z.prettifyError(validada.error)}` };
     } catch (err) {
       this.logger.warn(`Falha na avaliação de ${nome}: ${String(err)}`);
       return { decisao: 'negar', risco: 'bloqueado', motivo: 'A camada de segurança não conseguiu avaliar esta ação; ela não foi executada.' };
+    }
+  }
+
+  /** A ferramenta aceita "não perguntar de novo"? */
+  podeLembrar(nome: string): boolean {
+    return !!this.ferramentas.get(nome)?.aprovacaoLembrada;
+  }
+
+  /** Esta entrada já foi aprovada para sempre? Falha = false (pede aprovação). */
+  async aprovacaoLembrada(nome: string, entrada: unknown, ctx: ContextoFerramenta): Promise<boolean> {
+    const f = this.ferramentas.get(nome);
+    if (!f?.aprovacaoLembrada) return false;
+    const v = f.esquema.safeParse(entrada);
+    if (!v.success) return false;
+    try {
+      return await f.aprovacaoLembrada.lembrada(v.data, ctx);
+    } catch (err) {
+      this.logger.warn(`Falha ao conferir aprovação lembrada de ${nome}: ${String(err)}`);
+      return false;
+    }
+  }
+
+  /** Grava "não perguntar de novo" para esta entrada. */
+  async lembrarAprovacao(
+    nome: string,
+    entrada: unknown,
+    ctx: ContextoFerramenta,
+    resumoAprovado: string,
+  ): Promise<boolean> {
+    const f = this.ferramentas.get(nome);
+    if (!f?.aprovacaoLembrada) return false;
+    const v = f.esquema.safeParse(entrada);
+    if (!v.success) return false;
+    try {
+      return await f.aprovacaoLembrada.lembrar(v.data, ctx, resumoAprovado);
+    } catch (err) {
+      this.logger.warn(`Falha ao lembrar a aprovação de ${nome}: ${String(err)}`);
+      return false;
     }
   }
 

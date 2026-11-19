@@ -27,7 +27,7 @@ export function formatarEmails(emails: EmailItem[]): string {
       const trecho = corpo.length > TRECHO_EMAIL ? `${corpo.slice(0, TRECHO_EMAIL)}…` : corpo;
       const anexos = e.anexos?.length ? ` | anexos: ${e.anexos.map((a) => a.nome).join(', ')}` : '';
       return (
-        `- [${dataCurta(e.data)}] De: ${e.remetenteNome || e.remetenteEmail} <${e.remetenteEmail}>` +
+        `- [${dataCurta(e.data)}] id: ${e.id} | De: ${e.remetenteNome || e.remetenteEmail} <${e.remetenteEmail}>` +
         `${e.naoLido ? ' (não lido)' : ''} | Assunto: ${e.assunto || '(sem assunto)'}${anexos}\n  ${trecho}`
       );
     })

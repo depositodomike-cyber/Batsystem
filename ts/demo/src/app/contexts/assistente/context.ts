@@ -159,6 +159,8 @@ export interface AssistenteContextValue {
     execucaoId: string;
     aprovacaoId: string;
     aprovar: boolean;
+    /** Ao aprovar: não perguntar de novo (hoje só fechar um app). */
+    lembrar?: boolean;
   }) => Promise<void>;
   /**
    * Execuções que ainda pedem algo do usuário: esperando aprovação,

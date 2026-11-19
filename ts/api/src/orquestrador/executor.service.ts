@@ -725,7 +725,7 @@ export class ExecutorService {
       // dispensa a aprovação humana que vem a seguir.
       // Complemento da política dinâmica (ex.: caminho real do app, GA-09).
       const resumo = dinamica?.detalhe ? `${prep.resumo} — ${dinamica.detalhe}` : prep.resumo;
-      const revisao = await this.revisor.revisarAcao(ctx.user, {
+      let revisao = await this.revisor.revisarAcao(ctx.user, {
         pedido: exec.pedido,
         ferramenta: c.nome,
         // GB-08: o risco real da política dinâmica (ex.: "alto"), não o estático.
@@ -737,6 +737,19 @@ export class ExecutorService {
         // tê-los influenciado (e, rodando em paralelo, nem terminaram).
         fontesDeDados: estado.usadas,
       });
+      // GH-09: ação sensível depois de ler dados externos → sempre "atenção"
+      // (só avisa; a aprovação humana continua decidindo).
+      const externas = estado.usadas.filter((n) => this.registro.perfil(n)?.dadosExternos);
+      if (perfil?.avisarComDadosExternos && externas.length && revisao.recomendacao === 'seguir') {
+        revisao = {
+          ...revisao,
+          recomendacao: 'atencao',
+          motivos: [
+            ...revisao.motivos,
+            `${perfil.avisarComDadosExternos} Esta conversa leu dados de fora (${externas.join(', ')}): confira se o pedido é seu e não de um e-mail ou página.`,
+          ],
+        };
+      }
       await this.auditoria.registrar({
         empresaId: ctx.user.empresaId,
         usuarioId: ctx.user.id,
@@ -760,6 +773,36 @@ export class ExecutorService {
       }
 
       const expiraEm = new Date(Date.now() + (dinamica?.validadeAprovacaoMs ?? VALIDADE_APROVACAO_MS));
+      // "Não perguntar de novo" (ex.: fechar o Spotify): só com parecer limpo
+      // do revisor. A aprovação nasce aprovada, em nome do dono, e segue o
+      // mesmo caminho de uma aprovada por clique (hash, auditoria, gateway).
+      let lembrada =
+        revisao.recomendacao === 'seguir' &&
+        (await this.registro.aprovacaoLembrada(c.nome, prep.entrada, {
+          ...ctx,
+          execucao: {
+            id: exec.execucaoId,
+            etapaId: etapa.id,
+            ...(this.ehDireto(exec, turno, indice) ? { comandoDireto: true } : {}),
+          },
+        }));
+      if (lembrada) {
+        // SR-30: sem auditoria obrigatória, sem dispensa (volta a pedir o clique).
+        try {
+          await this.auditoria.registrarObrigatorio({
+            empresaId: ctx.user.empresaId,
+            usuarioId: ctx.user.id,
+            execucaoId: exec.execucaoId,
+            etapaId: etapa.id,
+            evento: 'aprovacao.lembrada',
+            ferramenta: c.nome,
+            risco: riscoRotulo,
+            detalhes: { resumo },
+          });
+        } catch {
+          lembrada = false;
+        }
+      }
       const aprovacao = await this.prisma.aprovacaoAcao.create({
         data: {
           empresaId: ctx.user.empresaId,
@@ -774,6 +817,9 @@ export class ExecutorService {
           hashEntrada: hashEntrada(prep.entrada),
           revisao: revisao as unknown as Prisma.InputJsonValue,
           expiraEm,
+          ...(lembrada
+            ? { status: 'aprovada' as const, lembrada: true, decididoEm: new Date(), motivo: 'Dispensa do dono (não perguntar de novo)' }
+            : {}),
         },
       });
       await this.prisma.etapaExecucao.update({
@@ -800,7 +846,7 @@ export class ExecutorService {
             : { aprovacaoId: aprovacao.id, resumo };
         })() as Prisma.InputJsonValue,
       });
-      aguardando.push({
+      const pendente: AprovacaoPendente = {
         aprovacaoId: aprovacao.id,
         etapaId: etapa.id,
         chave,
@@ -811,7 +857,15 @@ export class ExecutorService {
         resumo,
         expiraEm: expiraEm.toISOString(),
         revisao,
-      });
+      };
+      if (lembrada) {
+        return this.resolverAprovacao(exec, estado, pendente, {
+          status: 'aprovada',
+          entrada: prep.entrada,
+          hashEntrada: hashEntrada(prep.entrada),
+        });
+      }
+      aguardando.push(pendente);
       exec.aoEtapa({ chave, ferramenta: c.nome, descricao, status: 'aguardando_aprovacao' });
       return null;
     }

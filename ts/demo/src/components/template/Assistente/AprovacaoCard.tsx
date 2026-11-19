@@ -56,10 +56,23 @@ export function AprovacaoCard({
   aprovacao: AprovacaoDoTurno;
   /** Outra decisão em curso: os botões ficam travados. */
   bloqueado?: boolean;
-  onDecidir: (aprovar: boolean) => void;
+  onDecidir: (aprovar: boolean, lembrar?: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [verDetalhes, setVerDetalhes] = useState(false);
+  // Fechar um app: dá para aprovar uma vez por app ("não perguntar de novo").
+  // Só com parecer limpo do revisor (o servidor também recusa nos outros
+  // casos) e mostrando o programa REAL resolvido, não o nome dito ao modelo.
+  const programa = aprovacao.resumo.match(/Programa: (.+)$/)?.[1]?.trim();
+  const appParaLembrar =
+    aprovacao.ferramenta === "desktop_fechar_aplicativo" &&
+    aprovacao.revisao?.recomendacao === "seguir" &&
+    typeof aprovacao.entrada.aplicativo === "string"
+      ? programa
+        ? programa.split(/[\\/]/).pop()
+        : aprovacao.entrada.aplicativo
+      : null;
+  const [lembrar, setLembrar] = useState(false);
   const conteudo =
     typeof aprovacao.entrada.conteudo === "string" ? aprovacao.entrada.conteudo : null;
   const outros = Object.entries(aprovacao.entrada).filter(([k]) => k !== "conteudo");
@@ -97,11 +110,24 @@ export function AprovacaoCard({
         </div>
       )}
 
+      {appParaLembrar && (
+        <label className="dark:text-dark-200 mt-2 flex cursor-pointer items-center gap-2 text-xs text-gray-700">
+          <input
+            type="checkbox"
+            className="form-checkbox accent-primary-500 size-3.5"
+            checked={lembrar}
+            disabled={travado}
+            onChange={(e) => setLembrar(e.target.checked)}
+          />
+          Não perguntar de novo para fechar “{appParaLembrar}”
+        </label>
+      )}
+
       <div className="mt-3 flex items-center gap-2">
         <Button
           color="primary"
           disabled={travado}
-          onClick={() => onDecidir(true)}
+          onClick={() => onDecidir(true, appParaLembrar ? lembrar : undefined)}
           className="h-8 rounded-lg px-3 text-xs"
         >
           {aprovacao.enviando ? <Spinner className="size-3.5" /> : t("chrome.assistantApprove")}

@@ -1,4 +1,18 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
+import { extname } from 'node:path';
+import { extrairTexto } from '@/ai/analise/extrair-texto';
 import { VaultService, type VaultNotaRef } from './vault.service';
 import {
   VaultCategoriasService,
@@ -25,6 +39,12 @@ import type { AuthenticatedUser } from '@/auth/jwt.strategy';
  * tenant: cada repositório aponta para uma pasta própria, e sem esse recorte
  * a sincronização de um apagaria o índice dos outros.
  */
+/** Formatos binários que o servidor extrai para as pastas conectadas. */
+const EXTENSOES_EXTRAIVEIS = new Set(['.pdf', '.docx']);
+const TAMANHO_MAXIMO_EXTRACAO = 20 * 1024 * 1024;
+/** Teto do texto devolvido: cabe no limite de 200k caracteres por nota do /sync/batch. */
+export const TEXTO_MAXIMO_EXTRACAO = 190_000;
+
 @Controller('ai/vault')
 @UseGuards(JwtAuthGuard)
 export class VaultController {
@@ -62,6 +82,40 @@ export class VaultController {
         k,
       ),
     };
+  }
+
+  /**
+   * POST /ai/vault/extrair (multipart `arquivo`) → { texto }.
+   *
+   * Extrai o texto de um PDF ou DOCX de uma pasta conectada do computador,
+   * para o Repositório mostrar e indexar o arquivo como nota (somente
+   * leitura). Não grava nada: o navegador guarda o resultado em cache e o
+   * envia junto com as outras notas pelo /sync/batch. Texto puro (.txt,
+   * .csv…) o navegador lê sozinho e não passa por aqui.
+   */
+  @Post('extrair')
+  // Varrer uma pasta grande pede muitos arquivos de uma vez; o navegador
+  // guarda o resultado e tenta de novo os que passarem do limite.
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  @UseInterceptors(
+    FileInterceptor('arquivo', { limits: { fileSize: TAMANHO_MAXIMO_EXTRACAO } }),
+  )
+  async extrair(
+    @UploadedFile() arquivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+  ): Promise<{ texto: string; truncado: boolean }> {
+    if (!arquivo || arquivo.size === 0) throw new BadRequestException('Envie um arquivo.');
+    const ext = extname(arquivo.originalname || '').toLowerCase();
+    if (!EXTENSOES_EXTRAIVEIS.has(ext)) {
+      throw new BadRequestException('Só PDF e DOCX passam pela extração.');
+    }
+    let texto: string;
+    try {
+      texto = await extrairTexto(arquivo.buffer, arquivo.originalname);
+    } catch {
+      throw new BadRequestException('Não foi possível ler o texto deste arquivo.');
+    }
+    const truncado = texto.length > TEXTO_MAXIMO_EXTRACAO;
+    return { texto: truncado ? texto.slice(0, TEXTO_MAXIMO_EXTRACAO) : texto, truncado };
   }
 
   /** POST /ai/vault/sync/batch → upsert de um lote (pula inalteradas). */

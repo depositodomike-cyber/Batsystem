@@ -31,6 +31,7 @@ function montar(o: {
   etapa?: { tipo: string; ordem: number; execucaoId: string } | null;
   pedido?: string;
   vozAtivacao?: boolean;
+  politica?: Record<string, unknown>;
 } = {}) {
   const ordem: string[] = [];
   const disp =
@@ -67,7 +68,7 @@ function montar(o: {
   };
   const config = { get: (k: string) => (k === 'DESKTOP_CHAVE_PRIVADA' ? Buffer.from(pem).toString('base64') : undefined) };
   const politicas = {
-    obter: jest.fn().mockResolvedValue(politicaDb()),
+    obter: jest.fn().mockResolvedValue(politicaDb(o.politica)),
     execucaoLimpa: jest.fn().mockResolvedValue({ limpa: o.limpa ?? true, vozAtivacao: o.vozAtivacao ?? false }),
   };
   const g = new GatewayDesktopService(prisma as never, config as never, politicas as never);
@@ -141,6 +142,52 @@ describe('GatewayDesktopService', () => {
       await expect(m.g.enviar('desktop_fechar_aplicativo', 'fechar_aplicativo', E, P, ctx(exec))).rejects.toThrow(/não confere/);
       const m2 = montar({ aprovacao: ap({ risco: 'escrita_externa' }) });
       await expect(m2.g.enviar('desktop_fechar_aplicativo', 'fechar_aplicativo', E, P, ctx(exec))).rejects.toThrow(/não confere/);
+    });
+
+    describe('SR-05a: aprovação lembrada é conferida de novo no gateway', () => {
+      const lembrada = () => ap({ lembrada: true });
+      const dispensado = { fecharSemPerguntar: [APP] };
+
+      it('app dispensado, execução limpa, sem voz → executa', async () => {
+        const m = montar({ aprovacao: lembrada(), politica: dispensado });
+        await m.g.enviar('desktop_fechar_aplicativo', 'fechar_aplicativo', E, P, ctx(exec));
+        expect(m.tx.comandoDesktop.create).toHaveBeenCalled();
+      });
+
+      it('app fora da dispensa (revogada depois) → nega', async () => {
+        const m = montar({ aprovacao: lembrada(), politica: { fecharSemPerguntar: [] } });
+        await expect(m.g.enviar('desktop_fechar_aplicativo', 'fechar_aplicativo', E, P, ctx(exec))).rejects.toThrow(/dispensa/);
+        expect(m.tx.comandoDesktop.create).not.toHaveBeenCalled();
+      });
+
+      it('execução contaminada → nega (lembrada_contaminada)', async () => {
+        const m = montar({ aprovacao: lembrada(), politica: dispensado, limpa: false });
+        await expect(m.g.enviar('desktop_fechar_aplicativo', 'fechar_aplicativo', E, P, ctx(exec))).rejects.toThrow(/dispensa/);
+      });
+
+      it('palavra de ativação fora de comando direto → nega (lembrada_voz_ativacao)', async () => {
+        const m = montar({ aprovacao: lembrada(), politica: dispensado, vozAtivacao: true });
+        await expect(m.g.enviar('desktop_fechar_aplicativo', 'fechar_aplicativo', E, P, ctx(exec))).rejects.toThrow(/dispensa/);
+      });
+
+      it('palavra de ativação com comando direto conferido → executa', async () => {
+        const m = montar({
+          aprovacao: ap({ lembrada: true, hashEntrada: hashEntrada({ aplicativo: 'spotify' }) }),
+          politica: dispensado,
+          vozAtivacao: true,
+          etapa: { tipo: 'comando_direto', ordem: 1, execucaoId: 'x1' },
+          pedido: 'feche o spotify',
+        });
+        await m.g.enviar('desktop_fechar_aplicativo', 'fechar_aplicativo', { aplicativo: 'spotify' }, P, ctx(exec));
+        expect(m.tx.comandoDesktop.create).toHaveBeenCalled();
+      });
+
+      it('lembrada não serve para outra operação', async () => {
+        const m = montar({ aprovacao: ap({ lembrada: true, ferramenta: 'desktop_energia' }), politica: dispensado });
+        await expect(
+          m.g.enviar('desktop_energia', 'energia', { acao: 'desligar' }, { acao: 'desligar' }, ctx(exec)),
+        ).rejects.toThrow(/não confere|dispensa/);
+      });
     });
 
     it('aprovacao_reuso: a mesma aprovação não gera dois comandos (unique)', async () => {

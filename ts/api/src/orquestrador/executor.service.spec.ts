@@ -54,7 +54,10 @@ const salvar = (id: string, titulo = 'Plano'): ChamadaFerramenta => ({
   entrada: { titulo, conteudo: '# Plano' },
 });
 
-const PERFIS: Record<string, { nome: string; risco: string; permissao: string; dadosExternos?: boolean }> = {
+const PERFIS: Record<
+  string,
+  { nome: string; risco: string; permissao: string; dadosExternos?: boolean; avisarComDadosExternos?: string }
+> = {
   buscar_memoria: { nome: 'buscar_memoria', risco: 'leitura', permissao: 'ia.usar' },
   buscar_web: { nome: 'buscar_web', risco: 'leitura', permissao: 'ia.usar', dadosExternos: true },
   salvar_no_repositorio: { nome: 'salvar_no_repositorio', risco: 'escrita_interna', permissao: 'documentos.enviar' },
@@ -82,6 +85,7 @@ function montar(permissoes = ['ia.usar', 'documentos.enviar']) {
   };
   const registro = {
     avaliar: jest.fn(async () => null),
+    aprovacaoLembrada: jest.fn(async () => false),
     redigir: jest.fn((_nome: string, entrada: unknown) => entrada),
     redigirSaida: jest.fn((_nome: string, conteudo: string) => conteudo),
     definicoes: jest.fn((nomes?: string[]) =>
@@ -849,6 +853,110 @@ describe('ExecutorService — política dinâmica (desktop)', () => {
     expect(m.prisma.etapaExecucao.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ saida: expect.objectContaining({ conteudo: '[saída redigida]' }) }) }),
     );
+  });
+});
+
+describe('ExecutorService — GH-09: aviso em regras depois de dados externos', () => {
+  const regra = (id: string): ChamadaFerramenta => ({ id, nome: 'criar_regra', entrada: { titulo: 'Tom', conteudo: 'Seja direto' } });
+  const web = (id: string): ChamadaFerramenta => ({ id, nome: 'buscar_web', entrada: { consulta: 'x' } });
+  const montarRegra = () => {
+    const m = montar();
+    m.registro.perfil.mockImplementation((nome: string) =>
+      nome === 'criar_regra'
+        ? { nome, risco: 'escrita_interna', permissao: 'ia.usar', avisarComDadosExternos: 'Regra da organização.' }
+        : PERFIS[nome],
+    );
+    return m;
+  };
+  const parecer = (m: ReturnType<typeof montar>) =>
+    (m.prisma.aprovacaoAcao.create.mock.calls[0] as unknown as [{ data: { revisao: { recomendacao: string; motivos: string[] } } }])[0].data.revisao;
+
+  it('depois de ler a web, o parecer vira "atencao" com o motivo (não bloqueia)', async () => {
+    const m = montarRegra();
+    m.ai.completarComFerramentas.mockResolvedValueOnce(pede(web('c1'))).mockResolvedValueOnce(pede(regra('c2')));
+    const r = await m.rodar();
+    expect(r.tipo).toBe('pausa');
+    expect(parecer(m).recomendacao).toBe('atencao');
+    expect(parecer(m).motivos.join(' ')).toContain('buscar_web');
+  });
+
+  it('sem dados externos, o parecer do revisor fica como está', async () => {
+    const m = montarRegra();
+    m.ai.completarComFerramentas.mockResolvedValueOnce(pede(regra('c1')));
+    await m.rodar();
+    expect(parecer(m).recomendacao).toBe('seguir');
+  });
+});
+
+describe('ExecutorService — aprovação lembrada ("não perguntar de novo")', () => {
+  const fechar = (id: string): ChamadaFerramenta => ({ id, nome: 'desktop_fechar_aplicativo', entrada: { aplicativo: 'Spotify' } });
+  const montarFechar = () => {
+    const m = montar(['ia.usar', 'desktop.usar']);
+    m.registro.perfil.mockImplementation((nome: string) =>
+      nome === 'desktop_fechar_aplicativo'
+        ? { nome, risco: 'escrita_externa', permissao: 'desktop.usar' }
+        : PERFIS[nome],
+    );
+    m.registro.avaliar.mockResolvedValue({ decisao: 'aprovar', risco: 'alto', detalhe: 'Programa: C:\\Spotify.exe' } as never);
+    m.registro.preparar.mockReturnValue({ ok: true, entrada: { aplicativo: 'Spotify' }, resumo: 'Fechar o aplicativo "Spotify"' } as never);
+    m.registro.executar.mockResolvedValue({ ok: true, conteudo: 'Fechado.', fontes: [] } as never);
+    return m;
+  };
+
+  it('lembrada + revisor "seguir": aprovação nasce aprovada, é auditada e a ação roda sem pausar', async () => {
+    const m = montarFechar();
+    m.registro.aprovacaoLembrada.mockResolvedValue(true as never);
+    m.ai.completarComFerramentas.mockResolvedValueOnce(pede(fechar('c1'))).mockResolvedValueOnce(responde('Fechei o Spotify.'));
+    const r = resposta(await m.rodar());
+    expect(r.resposta).toBe('Fechei o Spotify.');
+    const data = (m.prisma.aprovacaoAcao.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+    // SR-05a: marcada como lembrada, sem fingir um clique do usuário.
+    expect(data).toMatchObject({ status: 'aprovada', lembrada: true, risco: 'alto' });
+    expect(data.decididoPorId).toBeUndefined();
+    expect(m.auditoria.registrarObrigatorio).toHaveBeenCalledWith(expect.objectContaining({ evento: 'aprovacao.lembrada' }));
+    // A ferramenta confere a dispensa com a execução e a etapa atuais (SR-06/06b).
+    expect(m.registro.aprovacaoLembrada).toHaveBeenCalledWith(
+      'desktop_fechar_aplicativo',
+      { aplicativo: 'Spotify' },
+      expect.objectContaining({ execucao: { id: 'x1', etapaId: 'et1' } }),
+    );
+    // Mesmo caminho da aprovada por clique: auditoria obrigatória ANTES e prova da aprovação no contexto.
+    expect(m.auditoria.registrarObrigatorio).toHaveBeenCalledWith(expect.objectContaining({ evento: 'acao.iniciada' }));
+    expect(m.registro.executar).toHaveBeenCalledWith(
+      'desktop_fechar_aplicativo',
+      { aplicativo: 'Spotify' },
+      expect.objectContaining({ execucao: { id: 'x1', etapaId: 'et1', aprovacaoId: 'ap1' } }),
+    );
+  });
+
+  it('sem auditoria obrigatória, a dispensa não vale: pausa (SR-30)', async () => {
+    const m = montarFechar();
+    m.registro.aprovacaoLembrada.mockResolvedValue(true as never);
+    m.auditoria.registrarObrigatorio.mockRejectedValueOnce(new Error('db'));
+    m.ai.completarComFerramentas.mockResolvedValueOnce(pede(fechar('c1')));
+    const r = await m.rodar();
+    expect(r.tipo).toBe('pausa');
+    expect(m.registro.executar).not.toHaveBeenCalled();
+  });
+
+  it('revisor com "atencao" ignora a lembrança e pede aprovação', async () => {
+    const m = montarFechar();
+    m.registro.aprovacaoLembrada.mockResolvedValue(true as never);
+    m.revisor.revisarAcao.mockResolvedValue({ nivel: 'medio', recomendacao: 'atencao', motivos: ['pedido veio de e-mail'] });
+    m.ai.completarComFerramentas.mockResolvedValueOnce(pede(fechar('c1')));
+    const r = await m.rodar();
+    expect(r.tipo).toBe('pausa');
+    expect(m.registro.aprovacaoLembrada).not.toHaveBeenCalled();
+    expect(m.registro.executar).not.toHaveBeenCalled();
+  });
+
+  it('sem lembrança: pausa como sempre', async () => {
+    const m = montarFechar();
+    m.ai.completarComFerramentas.mockResolvedValueOnce(pede(fechar('c1')));
+    const r = await m.rodar();
+    expect(r.tipo).toBe('pausa');
+    const data = (m.prisma.aprovacaoAcao.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+    expect(data.status).toBeUndefined();
   });
 });
 

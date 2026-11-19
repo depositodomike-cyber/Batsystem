@@ -7,7 +7,9 @@
 // ESCREVER novas notas na pasta.
 
 import {
+  ehNotaMd,
   lerNotaDaCopia,
+  textoDoArquivo,
   pastaContextoSalva,
   pastaEhCopia,
 } from "@/app/pages/ceo/memoria-inventario";
@@ -201,6 +203,11 @@ export async function lerNotaMemoria(
     const fh = await arquivoDoCaminho(pasta.dir, path);
     if (!fh) return { ok: false, reason: "not-found" };
     const file = await fh.getFile();
+    // PDF, DOCX, TXT…: o texto lido (ou extraído) — nunca os bytes crus.
+    if (!ehNotaMd(path)) {
+      const texto = await textoDoArquivo(file, path);
+      return texto == null ? { ok: false, reason: "error" } : { ok: true, conteudo: texto };
+    }
     return { ok: true, conteudo: await file.text() };
   } catch {
     return { ok: false, reason: "not-found" };
@@ -212,6 +219,9 @@ export async function salvarNotaMemoria(
   path: string,
   conteudo: string,
 ): Promise<{ ok: true } | { ok: false; reason: VaultFalha }> {
+  // Documentos de outros formatos são somente leitura: regravar o texto
+  // extraído por cima de um PDF destruiria o arquivo.
+  if (!ehNotaMd(path)) return { ok: false, reason: "error" };
   const pasta = await pastaComPermissao("readwrite");
   if (!pasta.ok) return pasta;
   try {
@@ -285,30 +295,9 @@ export async function removerArquivoMemoria(
 // caminho da nota, então os dois viajam juntos.
 // ----------------------------------------------------------------------
 
-/**
- * Nome do arquivo original declarado no frontmatter da nota, ou `null` quando a
- * nota não veio de um upload (a maioria: notas escritas à mão, texto colado, ou
- * salvas antes desta função existir).
- *
- * Puro, sem I/O: é o que decide se o botão de exportar fica habilitado sem
- * precisar tocar o disco. Recusa valores com separador de caminho — a pasta é o
- * disco do usuário e `pastaDoCaminho` desceria por eles sem reclamar.
- */
-export function nomeDoOriginalNaNota(markdown: string): string | null {
-  const fm = (markdown || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!fm) return null;
-  const m = fm[1].match(/^\s*arquivo-original\s*:\s*(.+)$/im);
-  if (!m) return null;
-  const nome = m[1].trim().replace(/^["']|["']$/g, "");
-  if (!nome || /[/\\]/.test(nome) || nome.includes("..")) return null;
-  return nome;
-}
-
-/** Caminho de um arquivo na MESMA pasta de uma nota ("A/B/nota.md" + "x.pdf" → "A/B/x.pdf"). */
-export function caminhoIrmao(notaPath: string, nome: string): string {
-  const i = notaPath.lastIndexOf("/");
-  return i === -1 ? nome : `${notaPath.slice(0, i + 1)}${nome}`;
-}
+// `nomeDoOriginalNaNota` e `caminhoIrmao` moram em memoria-inventario (o
+// leitor da pasta também precisa deles) e são reexportadas daqui.
+export { caminhoIrmao, nomeDoOriginalNaNota } from "@/app/pages/ceo/memoria-inventario";
 
 /**
  * Lê um arquivo binário da Pasta do Repositório (o anexo/original de uma nota).

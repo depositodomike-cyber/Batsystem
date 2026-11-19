@@ -90,9 +90,8 @@ export function PromptBar() {
   const { perguntar, loading, expandido, status: statusAssistente } = useAssistente();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  // Padrão: a IA decide a fonte (memória ou web). "Repositório" e "Web" ficam
-  // como escolha explícita de quem quer forçar uma delas.
-  const [modo, setModo] = useState<ModoBusca>("auto");
+  // A fonte é sempre decidida pela IA (repositório ou web): não há seletor.
+  const modo: ModoBusca = "auto";
   const [value, setValue] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [status, setStatus] = useState<{ msg: string; cls: "" | "ok" | "err" }>({
@@ -124,30 +123,6 @@ export function PromptBar() {
     window.addEventListener(EVENTO_ESCUTA, atualizar);
     return () => window.removeEventListener(EVENTO_ESCUTA, atualizar);
   }, []);
-
-  const MODOS: { id: ModoBusca; label: string; title: string }[] = [
-    {
-      id: "vault",
-      label: t("chrome.modeMemory"),
-      title: t("chrome.modeMemoryTitle"),
-    },
-    {
-      id: "web",
-      label: t("chrome.modeWeb"),
-      title: t("chrome.modeWebTitle"),
-    },
-    {
-      id: "auto",
-      label: t("chrome.modeAuto"),
-      title: t("chrome.modeAutoTitle"),
-    },
-  ];
-
-  const ROTULO: Record<ModoBusca, string> = {
-    vault: t("chrome.searchingMemory"),
-    web: t("chrome.searchingWeb"),
-    auto: t("chrome.routing"),
-  };
 
   // ⌘K / "/" foca a barra (herda o atalho da antiga busca).
   //
@@ -376,13 +351,12 @@ export function PromptBar() {
     // Pergunta durante o briefing: vai com o briefing como contexto.
     const contextoBriefing = contextoDoBriefing();
 
-    const usarAnexo = arquivo && modo !== "web";
-    flashStatus(usarAnexo ? "lendo anexo e buscando…" : ROTULO[modo]);
+    flashStatus(arquivo ? "lendo anexo e buscando…" : t("chrome.routing"));
 
     const r = await perguntar({
       texto,
       modo,
-      arquivo: modo !== "web" ? arquivo : null,
+      arquivo,
       ...(contextoBriefing ? { contexto: contextoBriefing } : {}),
       origem,
       ...(alternativas.length ? { alternativas } : {}),
@@ -427,29 +401,8 @@ export function PromptBar() {
       />
 
       <div className="flex items-stretch">
-        {/* Seletor de fonte (texto horizontal, grudado à barra) */}
-        <div className="dark:border-dark-500 dark:bg-dark-700 flex shrink-0 overflow-hidden rounded-l-lg border border-r-0 border-gray-200 bg-gray-100/70">
-          {MODOS.map((m, i) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setModo(m.id)}
-              title={m.title}
-              className={clsx(
-                "flex items-center justify-center px-2 text-[11px] font-medium tracking-wide transition-colors",
-                i > 0 && "dark:border-dark-500 border-l border-gray-200",
-                modo === m.id
-                  ? "bg-primary-500/15 text-primary-600 dark:text-primary-400"
-                  : "dark:text-dark-300 dark:hover:text-dark-100 text-gray-400 hover:text-gray-600",
-              )}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
         {/* Barra de busca */}
-        <div className="dark:border-dark-500 dark:bg-dark-700 focus-within:border-primary-500/60 flex min-w-0 flex-1 items-end gap-1 rounded-r-lg border border-gray-200 bg-gray-100/70 px-1.5 py-1 transition-colors">
+        <div className="dark:border-dark-500 dark:bg-dark-700 focus-within:border-primary-500/60 flex min-w-0 flex-1 items-end gap-1 rounded-lg border border-gray-200 bg-gray-100/70 px-1.5 py-1 transition-colors">
           <button
             type="button"
             onClick={() => fileRef.current?.click()}

@@ -19,6 +19,7 @@ import { LogoMark } from "./LogoMark";
 import { ArquivoCard } from "./ArquivoCard";
 import { EtapasExecucao } from "./EtapasExecucao";
 import { AprovacaoCard } from "./AprovacaoCard";
+import { AcoesResposta } from "./AcoesResposta";
 
 // ----------------------------------------------------------------------
 
@@ -138,11 +139,12 @@ export function ChatTab() {
                     key={aprovacao.id}
                     aprovacao={aprovacao}
                     bloqueado={loading}
-                    onDecidir={(aprovar) =>
+                    onDecidir={(aprovar, lembrar) =>
                       void decidirAprovacao({
                         execucaoId: turno.execucao!.id!,
                         aprovacaoId: aprovacao.id,
                         aprovar,
+                        lembrar,
                       })
                     }
                   />
@@ -167,6 +169,9 @@ export function ChatTab() {
                   />
                 ))}
               {!turno.pendente && <Fontes fontes={turno.fontes} />}
+              {!turno.pendente && turno.resposta && !turno.resposta.startsWith("⚠️") && (
+                <AcoesResposta pergunta={turno.pergunta} resposta={turno.resposta} />
+              )}
             </div>
           );
         })}

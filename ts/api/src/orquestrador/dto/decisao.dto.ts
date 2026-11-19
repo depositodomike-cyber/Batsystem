@@ -11,4 +11,12 @@ export class DecisaoDto {
   @IsString()
   @MaxLength(500)
   motivo?: string;
+
+  /**
+   * Ao aprovar: não perguntar de novo para esta mesma ação (hoje só fechar um
+   * aplicativo específico). Ignorado para ferramentas que não aceitam.
+   */
+  @IsOptional()
+  @IsBoolean()
+  lembrar?: boolean;
 }

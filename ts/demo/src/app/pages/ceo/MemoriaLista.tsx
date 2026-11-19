@@ -40,7 +40,7 @@ import { EVENTO_REPOSITORIO_ATUALIZADO } from "./drive/importacao";
 import {
   escolherPastaContexto,
   filtrarInventario,
-  lerArquivosMd,
+  lerArquivosRepositorio,
   montarInventario,
   notasParaVault,
   parseNotaMd,
@@ -133,7 +133,7 @@ export default function MemoriaLista() {
     async (handle: FSDirHandle, opts?: { indexar?: boolean }) => {
       setLendo(true);
       try {
-        const arquivos = await lerArquivosMd(handle);
+        const arquivos = await lerArquivosRepositorio(handle);
         setItens(montarInventario(arquivos));
         if (arquivos.length && opts?.indexar) void indexarNaIa(arquivos);
       } catch {
@@ -278,9 +278,10 @@ export default function MemoriaLista() {
                 <FolderIcon className="size-7 stroke-[1.5]" />
               </span>
               <p className="dark:text-dark-300 text-sm text-gray-500">
-                Escolha a pasta onde ficam as notas{" "}
-                <span className="font-mono">.md</span> do seu Repositório. A
-                lista mostra cada arquivo com pasta, tipo e tags.
+                Escolha a pasta do seu Repositório: notas{" "}
+                <span className="font-mono">.md</span> e documentos (PDF, DOCX,
+                TXT, CSV, JSON). A lista mostra cada arquivo com pasta, tipo e
+                tags.
               </p>
               <Button onClick={escolherPasta} color="primary" className="gap-2">
                 <FolderIcon className="size-5" />

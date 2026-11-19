@@ -28,6 +28,8 @@ export const ESQUEMA_POLITICA = z
     retencaoDias: z.number().int().min(1).max(3650).optional(),
     apelidos: z.record(z.string().regex(/^[a-f0-9]{16,64}$/), z.array(z.string().trim().min(2).max(40)).max(10)).optional(),
     autoinicio: z.boolean().optional(),
+    /** Pela tela só se REMOVE (o que sobra é filtrado pelos apps autorizados). */
+    fecharSemPerguntar: z.array(z.string().regex(/^[a-f0-9]{16,64}$/)).max(200).optional(),
   })
   .strict();
 export type AlteracaoPolitica = z.infer<typeof ESQUEMA_POLITICA>;
@@ -80,6 +82,15 @@ export class PoliticaDesktopService {
       }
     }
     const atual = await this.obter(empresaId, usuarioId);
+    // Só encolhe: incluir um app nesta lista exige aprovar o fechamento dele
+    // no chat (`lembrarFechar`), nunca uma alteração de configuração.
+    const atuaisLembrados = atual.fecharSemPerguntar ?? [];
+    const fecharSemPerguntar = a.fecharSemPerguntar
+      ? atuaisLembrados.filter((id) => a.fecharSemPerguntar!.includes(id))
+      : atuaisLembrados;
+    // App desautorizado deixa de valer aqui também.
+    const appsFinais = a.apps ? [...new Set(a.apps)] : (atual.apps ?? []);
+    const lembrados = fecharSemPerguntar.filter((id) => appsFinais.includes(id));
     return this.prisma.politicaDesktop.update({
       where: { id: atual.id },
       data: {
@@ -93,8 +104,27 @@ export class PoliticaDesktopService {
         ...(a.retencaoDias ? { retencaoDias: a.retencaoDias } : {}),
         ...(a.apelidos ? { apelidos: a.apelidos } : {}),
         ...(a.autoinicio !== undefined ? { autoinicio: a.autoinicio } : {}),
+        ...(lembrados.length !== atuaisLembrados.length ? { fecharSemPerguntar: lembrados } : {}),
       },
     });
+  }
+
+  /** O dono já aprovou fechar este app "sem perguntar de novo"? */
+  async fecharSemPerguntar(empresaId: string, usuarioId: string, appId: string): Promise<boolean> {
+    const p = await this.obter(empresaId, usuarioId);
+    return p.apps.includes(appId) && p.fecharSemPerguntar.includes(appId);
+  }
+
+  /** Lembra a aprovação de fechar um app AUTORIZADO (vinda de uma aprovação humana no chat). */
+  async lembrarFechar(empresaId: string, usuarioId: string, appId: string): Promise<boolean> {
+    const p = await this.obter(empresaId, usuarioId);
+    if (!p.apps.includes(appId)) return false;
+    if (p.fecharSemPerguntar.includes(appId)) return true;
+    await this.prisma.politicaDesktop.update({
+      where: { id: p.id },
+      data: { fecharSemPerguntar: [...p.fecharSemPerguntar, appId] },
+    });
+    return true;
   }
 
   /**

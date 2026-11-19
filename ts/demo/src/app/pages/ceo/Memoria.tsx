@@ -258,13 +258,24 @@ export function RegrasSection() {
         memory={selected}
         canManage={isAdmin}
         close={() => setSelectedId(null)}
-        onSave={(patch) => {
-          if (selected) updateMemory(selected.id, patch);
-          setSelectedId(null);
+        onSave={async (patch) => {
+          if (!selected) return;
+          // Só fecha se salvar; em erro o provider avisa e o drawer fica aberto.
+          try {
+            await updateMemory(selected.id, patch);
+            setSelectedId(null);
+          } catch {
+            /* erro já sinalizado por toast no provider */
+          }
         }}
-        onDelete={() => {
-          if (selected) deleteMemory(selected.id);
-          setSelectedId(null);
+        onDelete={async () => {
+          if (!selected) return;
+          try {
+            await deleteMemory(selected.id);
+            setSelectedId(null);
+          } catch {
+            /* erro já sinalizado por toast no provider */
+          }
         }}
         onToggleActive={() => selected && toggleActive(selected.id)}
       />
@@ -587,13 +598,54 @@ function MemoryDrawer({
   onToggleActive,
 }: {
   memory: MemoryItem | null;
-  /** Admin/owner pode gerenciar (ativar/desativar/excluir) mesmo regra corporativa. */
+  /** Admin/owner pode gerenciar (ativar/desativar/editar/excluir) mesmo regra corporativa. */
   canManage: boolean;
   close: () => void;
-  onSave: (patch: Partial<MemoryItem>) => void;
-  onDelete: () => void;
+  onSave: (patch: Partial<MemoryItem>) => Promise<void>;
+  onDelete: () => Promise<void>;
   onToggleActive: () => void;
 }) {
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+
+  // Cada regra aberta recomeça com os próprios valores (ajuste de estado no
+  // render, sem efeito: https://react.dev/learn/you-might-not-need-an-effect).
+  const [abertaId, setAbertaId] = useState<string | null>(null);
+  if ((memory?.id ?? null) !== abertaId) {
+    setAbertaId(memory?.id ?? null);
+    setTitle(memory?.title ?? "");
+    setContent(memory?.content ?? "");
+    setConfirmandoExclusao(false);
+    setOcupado(false);
+  }
+
+  const editavel = !!memory && (!memory.corporate || canManage);
+  const alterada =
+    !!memory &&
+    (title.trim() !== memory.title || content.trim() !== memory.content);
+  const valida = title.trim().length > 0 && content.trim().length > 0;
+
+  const salvar = async () => {
+    if (!memory || !alterada || !valida) return;
+    setOcupado(true);
+    try {
+      await onSave({ title: title.trim(), content: content.trim() });
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const excluir = async () => {
+    setOcupado(true);
+    try {
+      await onDelete();
+    } finally {
+      setOcupado(false);
+    }
+  };
+
   return (
     <Transition show={!!memory}>
       <Dialog open={true} onClose={close} static autoFocus>
@@ -624,7 +676,7 @@ function MemoryDrawer({
               <div className="dark:border-dark-600 flex shrink-0 items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
                 <div>
                   <DialogTitle className="dark:text-dark-50 text-base font-semibold text-gray-800">
-                    Detalhes da regra
+                    {editavel ? "Editar regra" : "Detalhes da regra"}
                   </DialogTitle>
                 </div>
                 <Button
@@ -663,12 +715,35 @@ function MemoryDrawer({
                   )}
                 </div>
 
-                <h3 className="dark:text-dark-50 mt-4 font-semibold text-gray-800">
-                  {memory.title}
-                </h3>
-                <p className="dark:text-dark-100 mt-2 text-sm leading-relaxed text-gray-600">
-                  {memory.content}
-                </p>
+                {editavel ? (
+                  <div className="mt-4 space-y-4">
+                    <Input
+                      label="Título"
+                      value={title}
+                      maxLength={160}
+                      onChange={(e) => setTitle(e.target.value)}
+                    />
+                    <Textarea
+                      component={MemoriaTextarea}
+                      label="Regra"
+                      rows={5}
+                      value={content}
+                      maxLength={2000}
+                      onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
+                        setContent(e.target.value)
+                      }
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <h3 className="dark:text-dark-50 mt-4 font-semibold text-gray-800">
+                      {memory.title}
+                    </h3>
+                    <p className="dark:text-dark-100 mt-2 text-sm leading-relaxed text-gray-600">
+                      {memory.content}
+                    </p>
+                  </>
+                )}
 
                 <dl className="dark:divide-dark-600 dark:border-dark-600 mt-5 divide-y divide-gray-100 border-y border-gray-100 text-sm">
                   <div className="flex items-center justify-between py-2.5">
@@ -720,28 +795,64 @@ function MemoryDrawer({
                 )}
               </ScrollShadow>
 
-              {/* Rodapé */}
-              <div className="dark:border-dark-600 flex shrink-0 items-center justify-end gap-3 border-t border-gray-200 px-5 py-4">
-                {(!memory.corporate || canManage) && (
+              {/* Rodapé. pr-20: o botão flutuante do Assistente (z-105) fica sobre este canto. */}
+              {confirmandoExclusao ? (
+                <div className="dark:border-dark-600 flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-gray-200 py-4 pr-20 pl-5">
+                  <p className="dark:text-dark-100 mr-auto text-sm text-gray-700">
+                    Excluir esta regra? Não dá para desfazer.
+                  </p>
+                  <Button
+                    variant="flat"
+                    className="rounded-lg"
+                    disabled={ocupado}
+                    onClick={() => setConfirmandoExclusao(false)}
+                  >
+                    Cancelar
+                  </Button>
                   <Button
                     color="error"
-                    variant="flat"
-                    className="mr-auto gap-1.5 rounded-lg"
-                    onClick={onDelete}
+                    className="gap-1.5 rounded-lg"
+                    disabled={ocupado}
+                    onClick={() => void excluir()}
                   >
                     <TrashIcon className="size-4.5" />
-                    Excluir
+                    {ocupado ? "Excluindo…" : "Excluir"}
                   </Button>
-                )}
-                <Button
-                  color="primary"
-                  variant="outlined"
-                  className="rounded-lg"
-                  onClick={() => onSave({})}
-                >
-                  Fechar
-                </Button>
-              </div>
+                </div>
+              ) : (
+                <div className="dark:border-dark-600 flex shrink-0 items-center justify-end gap-3 border-t border-gray-200 py-4 pr-20 pl-5">
+                  {editavel && (
+                    <Button
+                      color="error"
+                      variant="flat"
+                      className="mr-auto gap-1.5 rounded-lg"
+                      disabled={ocupado}
+                      onClick={() => setConfirmandoExclusao(true)}
+                    >
+                      <TrashIcon className="size-4.5" />
+                      Excluir
+                    </Button>
+                  )}
+                  <Button
+                    variant="outlined"
+                    className="rounded-lg"
+                    disabled={ocupado}
+                    onClick={close}
+                  >
+                    {alterada ? "Cancelar" : "Fechar"}
+                  </Button>
+                  {editavel && (
+                    <Button
+                      color="primary"
+                      className="rounded-lg"
+                      disabled={ocupado || !alterada || !valida}
+                      onClick={() => void salvar()}
+                    >
+                      {ocupado ? "Salvando…" : "Salvar"}
+                    </Button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </TransitionChild>

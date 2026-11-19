@@ -10,7 +10,7 @@ import { remetenteConfiavel, urlExternaPermitida } from "../src/main/ipc";
 import { criarJanelaPrincipal, janelaPrincipal } from "../src/main/janela";
 import { origemDe } from "../src/main/origem";
 import { decidirCheck, decidirPedido, pastaSensivel } from "../src/main/permissoes";
-import { atalhoAceitavel, validar } from "../src/main/preferencias";
+import { validar } from "../src/main/preferencias";
 import { validarPrevia } from "../src/main/previa";
 import { resolverDentro } from "../src/main/protocolo";
 import { containerDoCompose, lerDotenv, validarDump } from "../src/main/servicos/importacao";
@@ -194,11 +194,6 @@ describe("URL externa, prévia e preferências", () => {
   });
   it("preferências: só campos conhecidos com o tipo certo", () => {
     assert.deepEqual(validar({ fecharParaBandeja: "sim", notificacoes: false, outro: 1 }), { notificacoes: false });
-  });
-  it("atalho global exige modificador (GD-16)", () => {
-    assert.equal(atalhoAceitavel("CommandOrControl+Alt+O"), true);
-    assert.equal(atalhoAceitavel(""), true);
-    for (const a of ["A", "F5", "Alt+", "+O"]) assert.equal(atalhoAceitavel(a), false, a);
   });
 });
 

@@ -164,6 +164,10 @@ export class PromptService {
       };
     };
 
+    // Modo Auto com anexo: a pergunta é sobre o arquivo, então fica no
+    // Repositório (o modo Web ignora anexos).
+    if (modo === 'auto' && arquivo) modo = 'vault';
+
     // Modo Auto: o modelo decide entre Memória e Web.
     if (modo === 'auto') {
       try {

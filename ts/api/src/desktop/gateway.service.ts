@@ -217,7 +217,8 @@ export class GatewayDesktopService implements OnApplicationBootstrap {
           const disp = await this.dispositivoAtivo(tx, user.empresaId, user.id);
           if ('erro' in disp) throw new ErroFerramenta(disp.erro);
           const d = disp.dispositivo;
-          const politica = paraEfetiva(await this.politicas.obter(user.empresaId, user.id, tx));
+          const politicaGravada = await this.politicas.obter(user.empresaId, user.id, tx);
+          const politica = paraEfetiva(politicaGravada);
 
           // Execução precisa ser do próprio usuário.
           const dono = await tx.execucao.findFirst({
@@ -266,6 +267,22 @@ export class GatewayDesktopService implements OnApplicationBootstrap {
               !vinculo.every((v) => ap.resumo.includes(v))
             ) {
               throw new ErroFerramenta('A aprovação não confere com esta operação (parâmetros, risco ou validade). Nada foi executado.');
+            }
+            // SR-05a: aprovação sem clique (dispensa do dono). Conferida de novo
+            // aqui, na transação, sem confiar em quem a criou.
+            if (ap.lembrada) {
+              const appId = typeof entrada.aplicativoId === 'string' ? entrada.aplicativoId : '';
+              const dispensaValida =
+                ferramenta === 'desktop_fechar_aplicativo' &&
+                op === 'fechar_aplicativo' &&
+                !!appId &&
+                politicaGravada.apps.includes(appId) &&
+                (politicaGravada.fecharSemPerguntar ?? []).includes(appId) &&
+                contexto.limpa &&
+                (!contexto.vozAtivacao || comandoDireto);
+              if (!dispensaValida) {
+                throw new ErroFerramenta('A dispensa de aprovação não vale para esta operação; peça a aprovação do usuário. Nada foi executado.');
+              }
             }
           }
           // SR-33: limite de taxa por dispositivo.

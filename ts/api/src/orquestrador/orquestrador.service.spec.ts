@@ -77,12 +77,20 @@ function montar() {
       usage: { entrada: 1000, saida: 200 },
     }),
   };
-  const auditoria = { registrar: jest.fn().mockResolvedValue(undefined) };
+  const auditoria = {
+    registrar: jest.fn().mockResolvedValue(undefined),
+    registrarObrigatorio: jest.fn().mockResolvedValue(undefined),
+  };
   const revisor = {
     revisarPlano: jest.fn().mockResolvedValue({ nivel: 'baixo', recomendacao: 'seguir', motivos: [] }),
   };
+  /** Permissões efetivas do usuário (SR-34). */
+  const permissoes = new Set(['ia.usar', 'desktop.usar', 'desktop.configurar']);
+  const politica = { permissoesDe: jest.fn(async () => (p: string) => permissoes.has(p)) };
   const registro = {
     avaliar: jest.fn(async () => null),
+    podeLembrar: jest.fn((nome: string) => nome === 'desktop_fechar_aplicativo'),
+    lembrarAprovacao: jest.fn().mockResolvedValue(true),
     redigir: jest.fn((_nome: string, entrada: unknown) => entrada),
     redigirSaida: jest.fn((_nome: string, conteudo: string) => conteudo),
     perfil: jest.fn((nome: string) =>
@@ -101,9 +109,11 @@ function montar() {
     auditoria as never,
     revisor as never,
     registro as never,
+    undefined,
+    politica as never,
   );
   const eventos: EventoOrquestrador[] = [];
-  return { service, prisma, prompt, conversas, roteador, planejador, executor, auditoria, revisor, eventos };
+  return { service, prisma, prompt, conversas, roteador, planejador, executor, auditoria, revisor, registro, politica, permissoes, eventos };
 }
 
 describe('mensagensIniciais', () => {
@@ -469,6 +479,57 @@ describe('OrquestradorService.decidir', () => {
     m.prisma.aprovacaoAcao.updateMany.mockResolvedValue({ count: 0 });
     await expect(m.service.decidir(user, 'ap1', true, undefined, () => undefined)).rejects.toThrow(/já foi decidida/);
     expect(m.executor.retomar).not.toHaveBeenCalled();
+  });
+
+  describe('SR-05a: "não perguntar de novo" ao aprovar', () => {
+    const fechar = {
+      ferramenta: 'desktop_fechar_aplicativo',
+      risco: 'alto',
+      etapaId: 'et1',
+      entrada: { aplicativo: 'Spotify' },
+      resumo: 'Fechar o aplicativo "Spotify" — Programa: C:\\Spotify.exe',
+      revisao: { nivel: 'baixo', recomendacao: 'seguir', motivos: [] },
+    };
+
+    it('aprovou com lembrar, parecer limpo e desktop.configurar → audita (obrigatória) e grava a dispensa', async () => {
+      const m = montar();
+      comAprovacao(m, fechar);
+      await m.service.decidir(user, 'ap1', true, undefined, () => undefined, true);
+      expect(m.auditoria.registrarObrigatorio).toHaveBeenCalledWith(expect.objectContaining({ evento: 'aprovacao.lembrar' }));
+      expect(m.registro.lembrarAprovacao).toHaveBeenCalledWith(
+        'desktop_fechar_aplicativo',
+        { aplicativo: 'Spotify' },
+        expect.objectContaining({ execucao: { id: 'x1', etapaId: 'et1' } }),
+        fechar.resumo,
+      );
+    });
+
+    it('sem desktop.configurar não grava (SR-34)', async () => {
+      const m = montar();
+      m.permissoes.delete('desktop.configurar');
+      comAprovacao(m, fechar);
+      await m.service.decidir(user, 'ap1', true, undefined, () => undefined, true);
+      expect(m.registro.lembrarAprovacao).not.toHaveBeenCalled();
+    });
+
+    it('parecer "atencao" não grava', async () => {
+      const m = montar();
+      comAprovacao(m, { ...fechar, revisao: { nivel: 'medio', recomendacao: 'atencao', motivos: ['x'] } });
+      await m.service.decidir(user, 'ap1', true, undefined, () => undefined, true);
+      expect(m.registro.lembrarAprovacao).not.toHaveBeenCalled();
+    });
+
+    it('negar com lembrar, ou falha da auditoria, não grava', async () => {
+      const m = montar();
+      comAprovacao(m, fechar);
+      await m.service.decidir(user, 'ap1', false, undefined, () => undefined, true);
+      expect(m.registro.lembrarAprovacao).not.toHaveBeenCalled();
+      const m2 = montar();
+      comAprovacao(m2, fechar);
+      m2.auditoria.registrarObrigatorio.mockRejectedValueOnce(new Error('db'));
+      await m2.service.decidir(user, 'ap1', true, undefined, () => undefined, true);
+      expect(m2.registro.lembrarAprovacao).not.toHaveBeenCalled();
+    });
   });
 
   it('aprovada e última pendente: retoma no escopo da EXECUÇÃO e grava a resposta', async () => {

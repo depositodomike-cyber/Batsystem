@@ -31,6 +31,7 @@ import {
 import { AuditoriaService } from './auditoria.service';
 import { RevisorSegurancaService, type Parecer } from './revisor.service';
 import { RegistroFerramentasService } from './ferramentas/registro.service';
+import { PoliticaExecucaoService } from './politica.service';
 import { ComandosDesktopService, type DecisaoComando } from '@/desktop/comandos.service';
 
 export interface PedidoOrquestrador {
@@ -182,6 +183,8 @@ export class OrquestradorService implements OnApplicationBootstrap {
     private readonly registro: RegistroFerramentasService,
     /** Opcional: ausente nos specs antigos e quando o módulo desktop não existe. */
     @Optional() private readonly comandos?: ComandosDesktopService,
+    /** Permissões efetivas (SR-34: lembrar uma dispensa é configurar o desktop). */
+    @Optional() private readonly politica?: PoliticaExecucaoService,
   ) {}
 
   /** Nunca derruba o pedido: na dúvida, segue o fluxo normal. */
@@ -688,16 +691,68 @@ export class OrquestradorService implements OnApplicationBootstrap {
    * registro é condicional (`pendente → …`, `aguardando_aprovacao →
    * executando`): duas decisões simultâneas não executam a ação duas vezes.
    */
+  private async lembrarDispensa(
+    user: AuthenticatedUser,
+    ap: {
+      id: string;
+      execucaoId: string;
+      etapaId: string;
+      ferramenta: string;
+      risco: string;
+      entrada: unknown;
+      resumo: string;
+      revisao: unknown;
+    },
+  ): Promise<void> {
+    if (!this.registro.podeLembrar(ap.ferramenta) || !this.politica) return;
+    const recomendacao = (ap.revisao as { recomendacao?: string } | null)?.recomendacao;
+    if (recomendacao !== 'seguir') return;
+    const pode = await this.politica.permissoesDe(user);
+    if (!pode('desktop.configurar')) return;
+    try {
+      await this.auditoria.registrarObrigatorio({
+        empresaId: user.empresaId,
+        usuarioId: user.id,
+        execucaoId: ap.execucaoId,
+        etapaId: ap.etapaId,
+        evento: 'aprovacao.lembrar',
+        ferramenta: ap.ferramenta,
+        risco: ap.risco,
+        detalhes: { aprovacaoId: ap.id },
+      });
+    } catch {
+      return;
+    }
+    await this.registro.lembrarAprovacao(
+      ap.ferramenta,
+      ap.entrada,
+      { user, organizacaoId: null, repositorioId: null, execucao: { id: ap.execucaoId, etapaId: ap.etapaId } },
+      ap.resumo,
+    );
+  }
+
   async decidir(
     user: AuthenticatedUser,
     aprovacaoId: string,
     aprovar: boolean,
     motivo: string | undefined,
     emitir: Emitir,
+    lembrar = false,
   ): Promise<void> {
     const ap = await this.prisma.aprovacaoAcao.findFirst({
       where: { id: aprovacaoId, empresaId: user.empresaId, solicitanteId: user.id },
-      select: { id: true, status: true, expiraEm: true, execucaoId: true, ferramenta: true, risco: true },
+      select: {
+        id: true,
+        status: true,
+        expiraEm: true,
+        execucaoId: true,
+        etapaId: true,
+        ferramenta: true,
+        risco: true,
+        entrada: true,
+        resumo: true,
+        revisao: true,
+      },
     });
     if (!ap) throw new NotFoundException('Aprovação não encontrada.');
     if (ap.status !== 'pendente') throw new ConflictException('Esta aprovação já foi decidida.');
@@ -723,6 +778,13 @@ export class OrquestradorService implements OnApplicationBootstrap {
       risco: ap.risco,
       detalhes: { aprovacaoId: ap.id, ...(motivo?.trim() ? { motivo: motivo.trim() } : {}) },
     });
+
+    // "Não perguntar de novo" (SR-05a): só a partir de uma aprovação humana
+    // válida, com parecer limpo do revisor, de quem pode configurar o desktop
+    // (SR-34), e só para ferramentas que aceitam (hoje: fechar um app). O
+    // resto (execução limpa, sem voz de terceiros, mesmo programa) a
+    // ferramenta confere. Sem auditoria obrigatória, nada é gravado (SR-30).
+    if (status === 'aprovada' && lembrar) await this.lembrarDispensa(user, ap);
 
     const pendentes = await this.prisma.aprovacaoAcao.count({
       where: { execucaoId: ap.execucaoId, status: 'pendente' },

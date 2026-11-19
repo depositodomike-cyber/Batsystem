@@ -20,6 +20,7 @@
 
 import { PASTA_MEMORIA } from "./memoria-pastas";
 import { chaveConta, escopoConta } from "@/utils/escopoConta";
+import { extrairTextoVaultApi } from "@/services/api/vault";
 
 // Tipos mínimos da File System Access API (não estão no lib.dom padrão do TS).
 export interface FSFileHandle {
@@ -342,10 +343,14 @@ function escolherPastaPorInput(
   });
 }
 
-/** Files do <input webkitdirectory> → cópia dos .md, com caminhos relativos. */
+/**
+ * Files do <input webkitdirectory> → cópia dos .md e do TEXTO dos outros
+ * formatos lidos (PDF, DOCX, TXT…), com caminhos relativos.
+ */
 async function copiarPasta(files: File[]): Promise<CopiaDaPasta> {
   const raiz = files[0]?.webkitRelativePath?.split("/")[0] || "Repositório";
   const arquivos: ArquivoMd[] = [];
+  const outros: { path: string; name: string; file: File }[] = [];
 
   for (const file of files) {
     // webkitRelativePath inclui a pasta escolhida; o resto do código trabalha
@@ -354,8 +359,13 @@ async function copiarPasta(files: File[]): Promise<CopiaDaPasta> {
       ? file.webkitRelativePath.split("/").slice(1).join("/")
       : file.name;
     const segmentos = rel.split("/");
-    if (!rel.toLowerCase().endsWith(".md")) continue;
     if (segmentos.some((s) => s.startsWith("."))) continue; // .obsidian, .git…
+    if (!ehNotaMd(rel)) {
+      if (ehArquivoLido(rel)) {
+        outros.push({ path: rel, name: segmentos[segmentos.length - 1], file });
+      }
+      continue;
+    }
     try {
       arquivos.push({
         path: rel,
@@ -368,6 +378,7 @@ async function copiarPasta(files: File[]): Promise<CopiaDaPasta> {
     }
   }
 
+  for (const a of await lerOutrosFormatos(arquivos, outros)) arquivos.push(a);
   return { nome: raiz, arquivos, copiadaEm: Date.now() };
 }
 
@@ -483,6 +494,208 @@ export async function lerArquivosMd(
   return acc;
 }
 
+// ---- Outros formatos da pasta (somente leitura) ----
+//
+// Além das notas .md, a pasta conectada pode ter documentos soltos (PDF, DOCX,
+// TXT, CSV, JSON, LOG). Eles entram no grafo, na lista e na busca da IA como
+// notas SOMENTE LEITURA: o texto é lido (ou extraído no servidor, para PDF e
+// DOCX) e o arquivo em si nunca é regravado. O original de uma nota de upload
+// (`arquivo-original:` no frontmatter) fica de fora — a nota já o representa.
+
+const EXT_TEXTO = [".txt", ".markdown", ".csv", ".json", ".log"];
+const EXT_EXTRAIDO = [".pdf", ".docx"];
+/** Formatos que o Repositório lê numa pasta conectada. */
+export const FORMATOS_DA_PASTA = [".md", ...EXT_TEXTO, ...EXT_EXTRAIDO];
+/** Mesmo teto do servidor: cabe numa nota do /ai/vault/sync/batch. */
+export const TEXTO_MAXIMO_ARQUIVO = 190_000;
+const TAMANHO_MAXIMO_EXTRACAO = 20 * 1024 * 1024;
+/** Extrações em paralelo (cada uma sobe o arquivo para o servidor). */
+const EXTRACOES_SIMULTANEAS = 3;
+
+export function extensaoDe(nome: string): string {
+  const base = nome.split("/").pop() ?? nome;
+  const i = base.lastIndexOf(".");
+  return i <= 0 ? "" : base.slice(i).toLowerCase();
+}
+
+/** Nota editável do Repositório (.md). */
+export function ehNotaMd(nome: string): boolean {
+  return extensaoDe(nome) === ".md";
+}
+
+/** Documento que o Repositório lê como nota somente leitura (não .md). */
+export function ehArquivoLido(nome: string): boolean {
+  const ext = extensaoDe(nome);
+  return EXT_TEXTO.includes(ext) || EXT_EXTRAIDO.includes(ext);
+}
+
+/** Formato cujo texto aparece melhor como bloco de código (CSV, JSON, LOG). */
+export function ehTextoEstruturado(nome: string): boolean {
+  return [".csv", ".json", ".log"].includes(extensaoDe(nome));
+}
+
+interface ExtracaoGuardada {
+  tamanho: number;
+  modificadoEm: number;
+  texto: string;
+}
+
+function chaveExtracao(path: string): string {
+  const repo = resolveRepositorioId() ?? "sem-repositorio";
+  return chaveConta(`extracao:${repo}:${path}`);
+}
+
+/**
+ * Texto de um documento da pasta. Texto puro é lido aqui mesmo; PDF e DOCX são
+ * extraídos no servidor uma vez e guardados no IndexedDB enquanto o arquivo não
+ * mudar (tamanho + data). `null` = não deu para ler agora (formato fora da
+ * lista, arquivo grande demais, servidor fora ou limite de envio): o arquivo
+ * fica de fora desta leitura e é tentado de novo na próxima.
+ */
+export async function textoDoArquivo(file: File, path: string): Promise<string | null> {
+  const ext = extensaoDe(path || file.name);
+  if (EXT_TEXTO.includes(ext)) {
+    try {
+      return (await file.text()).slice(0, TEXTO_MAXIMO_ARQUIVO);
+    } catch {
+      return null;
+    }
+  }
+  if (!EXT_EXTRAIDO.includes(ext) || file.size === 0) return null;
+
+  const chave = chaveExtracao(path);
+  const guardada = await idbGetRaw<ExtracaoGuardada>(chave);
+  if (
+    guardada &&
+    guardada.tamanho === file.size &&
+    guardada.modificadoEm === file.lastModified
+  ) {
+    return guardada.texto;
+  }
+  if (file.size > TAMANHO_MAXIMO_EXTRACAO) return null;
+  try {
+    const { texto } = await extrairTextoVaultApi(file);
+    await idbPutRaw(chave, {
+      tamanho: file.size,
+      modificadoEm: file.lastModified,
+      texto,
+    } satisfies ExtracaoGuardada);
+    return texto;
+  } catch {
+    return null;
+  }
+}
+
+/** Caminhos dos originais de upload declarados pelas notas .md (`arquivo-original:`). */
+function originaisDasNotas(notas: ArquivoMd[]): Set<string> {
+  const out = new Set<string>();
+  for (const n of notas) {
+    const nome = nomeDoOriginalNaNota(n.text);
+    if (nome) out.add(caminhoIrmao(n.path, nome));
+  }
+  return out;
+}
+
+/** Lê o texto dos outros formatos, pulando os originais de nota, com paralelismo limitado. */
+async function lerOutrosFormatos(
+  notas: ArquivoMd[],
+  outros: { path: string; name: string; file?: File; handle?: FSFileHandle }[],
+): Promise<ArquivoMd[]> {
+  const originais = originaisDasNotas(notas);
+  const fila = outros.filter((o) => !originais.has(o.path));
+  const lidos: ArquivoMd[] = [];
+  let proximo = 0;
+  const trabalhador = async () => {
+    while (proximo < fila.length) {
+      const item = fila[proximo++];
+      try {
+        const file = item.file ?? (await item.handle!.getFile());
+        const texto = await textoDoArquivo(file, item.path);
+        if (texto == null) continue;
+        lidos.push({
+          path: item.path,
+          name: item.name,
+          text: texto,
+          modificadoEm: file.lastModified,
+        });
+      } catch {
+        /* arquivo ilegível — ignora */
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(EXTRACOES_SIMULTANEAS, fila.length) }, trabalhador),
+  );
+  return lidos;
+}
+
+/**
+ * Varre a pasta do Repositório: as notas .md e os outros formatos lidos (PDF,
+ * DOCX, TXT, CSV, JSON, LOG) como notas somente leitura. É o que o grafo, a
+ * lista e a indexação da IA usam; quem só precisa das notas .md (índices do
+ * Telegram, Notas Autoadesivas, Drive) continua em `lerArquivosMd`.
+ */
+export async function lerArquivosRepositorio(dir: FSDirHandle): Promise<ArquivoMd[]> {
+  // Cópia somente leitura: o texto dos outros formatos já foi lido na seleção.
+  if (dir.copia) return dir.copia.arquivos.slice();
+
+  const notas: ArquivoMd[] = [];
+  const outros: { path: string; name: string; handle: FSFileHandle }[] = [];
+  const varrer = async (d: FSDirHandle, prefix: string) => {
+    for await (const [name, handle] of d.entries()) {
+      if (name.startsWith(".")) continue; // ocultos (.obsidian, .git…)
+      if (handle.kind === "directory") {
+        await varrer(handle, prefix + name + "/");
+        continue;
+      }
+      if (ehNotaMd(name)) {
+        try {
+          const file = await handle.getFile();
+          notas.push({
+            path: prefix + name,
+            name,
+            text: await file.text(),
+            modificadoEm: file.lastModified,
+          });
+        } catch {
+          /* arquivo ilegível — ignora */
+        }
+      } else if (ehArquivoLido(name)) {
+        outros.push({ path: prefix + name, name, handle });
+      }
+    }
+  };
+  await varrer(dir, "");
+  return [...notas, ...(await lerOutrosFormatos(notas, outros))];
+}
+
+// ---- Arquivo original de uma nota de upload ----
+
+/**
+ * Nome do arquivo original declarado no frontmatter da nota, ou `null` quando a
+ * nota não veio de um upload (a maioria: notas escritas à mão, texto colado, ou
+ * salvas antes desta função existir).
+ *
+ * Puro, sem I/O: é o que decide se o botão de exportar fica habilitado sem
+ * precisar tocar o disco. Recusa valores com separador de caminho — a pasta é o
+ * disco do usuário e `pastaDoCaminho` desceria por eles sem reclamar.
+ */
+export function nomeDoOriginalNaNota(markdown: string): string | null {
+  const fm = (markdown || "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!fm) return null;
+  const m = fm[1].match(/^\s*arquivo-original\s*:\s*(.+)$/im);
+  if (!m) return null;
+  const nome = m[1].trim().replace(/^["']|["']$/g, "");
+  if (!nome || /[/\\]/.test(nome) || nome.includes("..")) return null;
+  return nome;
+}
+
+/** Caminho de um arquivo na MESMA pasta de uma nota ("A/B/nota.md" + "x.pdf" → "A/B/x.pdf"). */
+export function caminhoIrmao(notaPath: string, nome: string): string {
+  const i = notaPath.lastIndexOf("/");
+  return i === -1 ? nome : `${notaPath.slice(0, i + 1)}${nome}`;
+}
+
 /** Título e tags do frontmatter (inline, bloco ou CSV) + corpo sem o frontmatter. */
 export function parseNotaMd(text: string): {
   titulo: string;
@@ -516,7 +729,7 @@ export function parseNotaMd(text: string): {
 
 /** Nome do arquivo sem a extensão — título de quem não tem frontmatter. */
 export function tituloPadrao(name: string): string {
-  return name.replace(/\.md$/i, "");
+  return name.replace(/\.(md|markdown|txt|csv|json|log|pdf|docx)$/i, "");
 }
 
 /** Payload de indexação na IA (`/ai/vault`) a partir dos arquivos lidos. */

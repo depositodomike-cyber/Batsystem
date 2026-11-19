@@ -261,9 +261,7 @@ export function Panel() {
                   placeholder={
                     conversa.length === 0
                       ? t("chrome.assistantPlaceholder")
-                      : modoConversa === "web"
-                        ? t("chrome.assistantContinueWeb")
-                        : t("chrome.assistantContinue")
+                      : t("chrome.assistantContinue")
                   }
                   onChange={(e) => {
                     setTexto(e.target.value);

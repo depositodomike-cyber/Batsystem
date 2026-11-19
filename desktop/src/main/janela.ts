@@ -1,6 +1,5 @@
 import { app, BrowserWindow } from "electron";
-import path from "node:path";
-import { caminhoPreload, ORIGEM_JANELA, pastaRecursos, URL_INICIAL } from "./config";
+import { caminhoIconeJanela, caminhoPreload, ORIGEM_JANELA, URL_INICIAL } from "./config";
 import type { EstadoBackend } from "./servicos/backend";
 import { urlSplash } from "./splash";
 
@@ -39,7 +38,7 @@ export function criarJanelaPrincipal(opcoes: { oculta?: boolean } = {}): Browser
     minWidth: 960,
     minHeight: 600,
     title: "Oracle",
-    icon: path.join(pastaRecursos(), "icon.png"),
+    icon: caminhoIconeJanela(),
     show: false,
     autoHideMenuBar: true,
     backgroundColor: "#000000",

@@ -58,6 +58,7 @@ export class DesktopController {
         retencaoDias: politica.retencaoDias,
         autoinicio: politica.autoinicio,
         apelidos: politica.apelidos,
+        fecharSemPerguntar: politica.fecharSemPerguntar,
       },
       catalogo: {
         categorias: CATEGORIAS,

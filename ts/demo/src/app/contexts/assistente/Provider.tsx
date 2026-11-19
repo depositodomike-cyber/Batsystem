@@ -527,11 +527,8 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       try {
         const c = await fetchConversaApi(id, { repositorioId });
         setConversaId(c.id);
-        setModoConversa(
-          c.modo === "web" || c.modo === "auto" || c.modo === "vault"
-            ? c.modo
-            : "auto",
-        );
+        // A fonte é sempre decidida pela IA, inclusive em conversas antigas.
+        setModoConversa("auto");
         setConversa(turnosDeMensagens(c.messages));
       } catch (e) {
         setConversa([
@@ -630,10 +627,12 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       execucaoId,
       aprovacaoId,
       aprovar,
+      lembrar,
     }: {
       execucaoId: string;
       aprovacaoId: string;
       aprovar: boolean;
+      lembrar?: boolean;
     }) => {
       noTurnoDa(execucaoId, (t) => ({
         ...t,
@@ -647,7 +646,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       }));
       await seguirExecucao(
         execucaoId,
-        (cb) => decidirAprovacaoApi(aprovacaoId, { aprovar }, cb),
+        (cb) => decidirAprovacaoApi(aprovacaoId, { aprovar, lembrar }, cb),
         // Outras ações da mesma execução ainda esperam: só esta sai da tela.
         (t) => ({
           ...t,

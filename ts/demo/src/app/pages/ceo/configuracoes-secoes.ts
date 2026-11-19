@@ -21,6 +21,7 @@ import {
   type TemporarilyDisabledFeature,
 } from "@/app/data/temporarilyDisabledFeatures";
 import { isSecaoHiddenByOracle } from "@/configs/oracleModules";
+import { ehDesktop } from "@/utils/desktop";
 
 // ----------------------------------------------------------------------
 // As seções de Configurações, agrupadas — fonte única do menu e do painel.
@@ -101,8 +102,8 @@ export const SECOES = [
     icon: CircleStackIcon,
     feature: "settingsMemory",
   },
-  // App desktop: no navegador exporta os dados locais; no app, importa (e
-  // reúne as preferências do desktop).
+  // App desktop: preferências do Windows, pastas, agente e servidor local.
+  // Só existe no Oracle Desktop (oculta no navegador).
   {
     id: "oracle-desktop",
     grupo: "geral",
@@ -249,6 +250,7 @@ const FEATURE_QUE_OCULTA: Partial<Record<SecaoId, TemporarilyDisabledFeature>> =
  * `gruposVisiveis` e `resolverSecao` manda o link salvo para o padrão.
  */
 export function secaoEstaOculta(secao: Secao): boolean {
+  if (secao.id === "oracle-desktop" && !ehDesktop()) return true;
   if (isSecaoHiddenByOracle(secao.id)) return true;
   const feature = FEATURE_QUE_OCULTA[secao.id];
   return feature != null && isFeatureTemporarilyDisabled(feature);

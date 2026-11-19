@@ -252,7 +252,7 @@ export function MemoryProvider({ children }: { children: ReactNode }) {
           salvarMemoriasLocal(next);
           return next;
         });
-        toast.success("Repositório removido.");
+        toast.success("Regra removida.");
       } catch (err) {
         if (servidorInalcancavel(err)) {
           persistirLocal(carregarMemoriasLocal().filter((m) => m.id !== id));

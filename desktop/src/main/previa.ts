@@ -1,7 +1,6 @@
 import { BrowserWindow, session } from "electron";
 import { randomUUID } from "node:crypto";
-import path from "node:path";
-import { pastaRecursos } from "./config";
+import { caminhoIconeJanela } from "./config";
 
 /**
  * Janela de prévia isolada (GD-01, GD-03).
@@ -112,7 +111,7 @@ export function abrirPrevia(
     width: 1200,
     height: 820,
     title: (opcoes.titulo ?? "Prévia — Oracle").slice(0, 120),
-    icon: path.join(pastaRecursos(), "icon.png"),
+    icon: caminhoIconeJanela(),
     autoHideMenuBar: true,
     backgroundColor: "#ffffff",
     webPreferences: {

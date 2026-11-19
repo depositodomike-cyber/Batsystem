@@ -60,6 +60,8 @@ export interface PoliticaDesktop {
   autoinicio: boolean;
   /** Apelidos por app autorizado ("zap" → WhatsApp). */
   apelidos: Record<string, string[]>;
+  /** Apps que o Oracle fecha sem perguntar (aprovado uma vez no chat). Só se remove por aqui. */
+  fecharSemPerguntar?: string[];
 }
 
 export interface EstadoAmbienteLocal {

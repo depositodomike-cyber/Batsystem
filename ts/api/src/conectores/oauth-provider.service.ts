@@ -90,9 +90,11 @@ const PROVIDERS: OauthProvider[] = [
     scopes: [
       'openid',
       'email',
-      // Só leitura (menor privilégio): o Oracle lê e-mails e os salva no
-      // Repositório; nunca envia, apaga ou altera nada na caixa.
+      // Leitura da caixa + envio: o Assistente pode enviar/responder e-mails,
+      // SEMPRE com aprovação humana do texto exato (orquestrador/ferramentas/
+      // acoes.ts). Nunca apaga nem altera mensagens existentes.
       'https://www.googleapis.com/auth/gmail.readonly',
+      'https://www.googleapis.com/auth/gmail.send',
     ].join(' '),
     extraAuthorizeParams: GOOGLE_AUTHORIZE_PARAMS,
     defaultRedirectUrl: 'http://localhost:3001/conectores/email/gmail/callback',
@@ -150,9 +152,11 @@ const PROVIDERS: OauthProvider[] = [
     scopes: [
       'openid',
       'email',
-      // Só leitura (menor privilégio): lê agendas e eventos; não cria nem
-      // altera eventos.
+      // Leitura + criação de eventos: o Assistente pode criar um evento,
+      // SEMPRE com aprovação humana dos dados exatos. Não altera nem apaga
+      // eventos existentes.
       'https://www.googleapis.com/auth/calendar.readonly',
+      'https://www.googleapis.com/auth/calendar.events',
     ].join(' '),
     extraAuthorizeParams: GOOGLE_AUTHORIZE_PARAMS,
     defaultRedirectUrl:
@@ -316,7 +320,7 @@ export class OauthProviderService {
       );
       if (faltando.length) {
         throw new BadRequestException(
-          `A permissão de leitura do ${provider.label} não foi concedida. ` +
+          `Nem todas as permissões do ${provider.label} foram concedidas. ` +
             'Clique em "Conectar" de novo e marque a caixa de acesso na tela do Google.',
         );
       }

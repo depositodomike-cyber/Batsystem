@@ -71,6 +71,7 @@ Fronteiras de confiança: B1 navegador↔API · B2 LLM↔política (o texto do m
 | T28 | O modelo ou um conteúdo externo tenta se passar por comando direto (forjar `tipo = comando_direto` ou os parâmetros) | E | B2 | A marcação vem só do executor (1ª chamada sintetizada); o gateway reaplica o parser ao texto gravado do usuário e compara o hash da entrada. Uma chamada do modelo nunca é a etapa de ordem 1 `comando_direto` | Baixo |
 | T27 | **(GA-08)** Timeout ou queda: o modelo repete uma ação que talvez já tenha acontecido | T | B3 | "Estado desconhecido, não repita"; o agente não inicia comando vencido; comandos pendentes viram `interrompido` no boot (SR-29) | Baixo |
 | T22 | Desligar ou fechar o app com trabalho não salvo | D | B4 | Risco alto (aprovação por operação); fechar apps usa `CloseMainWindow` (sem kill); desligar dá 30s de aviso e pode ser abortado (SR-17) | Baixo |
+| T29 | Conteúdo externo ou áudio de terceiros aproveita a dispensa "não perguntar de novo" para fechar um app sem clique | E | B2/B5 | SR-05a: só fechar, só apps dispensados pelo dono, só em execução limpa, por palavra de ativação só como comando direto (1 a cada 3 s); revisor precisa dar `seguir`; gateway reconfere `lembrada` na transação; `CloseMainWindow` deixa o app pedir para salvar | Baixo: um comando direto de voz de terceiros ainda pode fechar um app dispensado (sem perda de dados não salvos) |
 
 ## 5. Fora de escopo (explícito)
 

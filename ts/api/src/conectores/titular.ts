@@ -11,6 +11,8 @@ export const CONECTORES_PESSOAIS: ReadonlySet<string> = new Set([
   'outlook',
   'google-calendar',
   'google-drive',
+  // Caixa IMAP (Proton Mail Bridge ou qualquer servidor IMAP/SMTP).
+  'imap',
   // Bot do Telegram: o vínculo é da conta da pessoa (notas vão ao Repositório dela).
   'telegram',
 ]);
@@ -40,13 +42,39 @@ export function permissaoParaAlterar(connectorId: string): string {
   return ehPessoal(connectorId) ? 'conectores.visualizar' : 'conectores.configurar';
 }
 
-/** Chave única Prisma de uma conexão. */
-export function chaveConexao(empresaId: string, connectorId: string, usuarioId: string | null) {
+/**
+ * Conectores em que a mesma pessoa pode ligar VÁRIAS contas (duas caixas
+ * Gmail, uma conta Proton e uma IMAP do trabalho). Nos demais a conexão é uma
+ * só e `contaRef` fica "".
+ */
+export const CONECTORES_MULTICONTA: ReadonlySet<string> = new Set(['gmail', 'outlook', 'imap']);
+
+export function ehMulticonta(connectorId: string): boolean {
+  return CONECTORES_MULTICONTA.has(connectorId);
+}
+
+/**
+ * Valor da coluna `contaRef` (parte da chave única): o e-mail da conta, em
+ * minúsculas, nos conectores multiconta; "" nos demais.
+ */
+export function contaRefDe(connectorId: string, conta: string | null | undefined): string {
+  if (!ehMulticonta(connectorId)) return '';
+  return (conta ?? '').trim().toLowerCase();
+}
+
+/** Chave única Prisma de uma conexão (de UMA conta, nos multiconta). */
+export function chaveConexao(
+  empresaId: string,
+  connectorId: string,
+  usuarioId: string | null,
+  conta?: string | null,
+) {
   return {
-    empresaId_connectorId_titular: {
+    empresaId_connectorId_titular_contaRef: {
       empresaId,
       connectorId,
       titular: titularDe(connectorId, usuarioId),
+      contaRef: contaRefDe(connectorId, conta),
     },
   };
 }

@@ -47,6 +47,20 @@ export const CREDENCIAIS_POR_CONECTOR: Record<string, CampoCredencialSpec[]> = {
     { id: 'apiKey', obrigatorio: false },
     { id: 'channelId', obrigatorio: false },
   ],
+  // Caixa IMAP/SMTP (conexão PESSOAL, uma linha por conta). `preset` é só
+  // lembrança do formulário (proton | personalizado); `seguranca` é
+  // starttls | tls; `certificadoLocal` = "sim" aceita certificado
+  // autoassinado — e só quando o host é loopback (Proton Mail Bridge).
+  imap: [
+    { id: 'preset', obrigatorio: false },
+    { id: 'host', obrigatorio: true },
+    { id: 'portaImap', obrigatorio: true },
+    { id: 'portaSmtp', obrigatorio: false },
+    { id: 'seguranca', obrigatorio: false },
+    { id: 'usuario', obrigatorio: true },
+    { id: 'senha', obrigatorio: true },
+    { id: 'certificadoLocal', obrigatorio: false },
+  ],
   zapier: [
     { id: 'webhookUrl', obrigatorio: true },
     { id: 'apiKey', obrigatorio: false },

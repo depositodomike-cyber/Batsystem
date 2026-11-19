@@ -51,6 +51,7 @@ export const connectors: Connector[] = [
 
   // E-mail (OAuth real — ver oauth-provider.service.ts)
   { id: 'gmail', rank: 54, name: 'Gmail', category: 'email', objective: 'E-mail corporativo (Google)', permissions: ['Ler e-mails (somente leitura)', 'Salvar e-mails no Repositório', 'Acessar a conta autorizada'] },
+  { id: 'imap', rank: 57, name: 'IMAP / Proton Mail', category: 'email', objective: 'Qualquer caixa IMAP/SMTP, inclusive Proton Mail Bridge', permissions: ['Ler e-mails da caixa de entrada', 'Enviar e-mails pelo SMTP da conta', 'Salvar e-mails no Repositório'] },
   { id: 'outlook', rank: 55, name: 'Outlook', category: 'email', objective: 'E-mail corporativo (Microsoft 365)', permissions: ['Ler e-mails (somente leitura)', 'Salvar e-mails no Repositório', 'Acessar a conta autorizada'] },
 
   // Agenda (OAuth real — ver oauth-provider.service.ts)

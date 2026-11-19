@@ -190,7 +190,7 @@ export class SlackOauthService {
     };
 
     await this.prisma.empresaConector.upsert({
-      where: { empresaId_connectorId_titular: { empresaId, connectorId: 'slack', titular: '' } },
+      where: { empresaId_connectorId_titular_contaRef: { empresaId, connectorId: 'slack', titular: '', contaRef: '' } },
       create: {
         empresaId,
         connectorId: 'slack',

@@ -355,6 +355,7 @@ export const DISABLED_MENU_CLASS = "cursor-not-allowed opacity-40";
 
 export const CONECTORES_HABILITADOS: string[] = [
   "gmail",
+  "imap",
   "google-calendar",
   "google-drive",
   "slack",

@@ -80,7 +80,41 @@ const NA_MEMORIA_BASE = "ceo-email-na-memoria";
 const PROVEDORES: { id: string; label: string }[] = [
   { id: "gmail", label: "Gmail" },
   { id: "outlook", label: "Outlook" },
+  { id: "imap", label: "IMAP" },
 ];
+
+/** Seletor de caixa: todas as contas conectadas, mescladas por data. */
+const TODAS = "__todas__";
+
+/** Uma caixa de entrada = uma conta de um provedor. */
+interface Caixa {
+  /** `${provedor}|${contaRef}` — chave estável da caixa. */
+  chave: string;
+  provedorId: string;
+  provedorLabel: string;
+  /** Conta no provedor (e-mail); null = a primeira/única. */
+  conta: string | null;
+  rotulo: string;
+}
+
+/** Estado carregado de uma caixa: as páginas já lidas e o cursor seguinte. */
+interface EstadoCaixa {
+  emails: EmailItem[];
+  proximaPagina: string | null;
+  conta: string | null;
+  erro: string | null;
+  carregando: boolean;
+}
+
+/**
+ * Ids da caixa IMAP são UIDs (1, 2, 3…) — repetem entre contas. Prefixados,
+ * não colidem com outra conta nem com os ids do Gmail/Outlook (que já são
+ * únicos e ficam como estão, para não perder o histórico de lidos/salvos).
+ */
+function idNaCaixa(caixa: Caixa, e: EmailItem): EmailItem {
+  if (caixa.provedorId !== "imap") return e;
+  return { ...e, id: `imap:${caixa.conta ?? ""}:${e.id}` };
+}
 
 type Filtro = "todos" | "nao-lidos" | "anexos" | "salvos";
 
@@ -184,44 +218,168 @@ export default function Email() {
 
   const { projectsByProduct, addEmailToProject, openCreate } =
     useProjectsContext();
-  const { isConnected } = useConnectorsContext();
+  const { isConnected, getContas } = useConnectorsContext();
   const { isAuthenticated } = useAuthContext();
 
   // Temas = as pastas disponíveis no Repositório (regra única da aplicação).
   const { temas: memoryCategories } = usePastasMemoria();
   const grupos = projectsByProduct(productCode);
 
-  // Provedor de e-mail autorizado em Conectores (Gmail tem preferência).
-  const provedor = useMemo(
-    () => PROVEDORES.find((p) => isConnected(p.id)) ?? null,
-    [isConnected],
+  // Caixas de entrada disponíveis: cada conta de cada conector de e-mail
+  // autorizado em Conectores (Gmail, Outlook, IMAP — várias contas cada).
+  const caixas = useMemo<Caixa[]>(() => {
+    const lista: Caixa[] = [];
+    for (const p of PROVEDORES) {
+      if (!isConnected(p.id)) continue;
+      const contas = getContas(p.id);
+      if (contas.length === 0) {
+        // Conectado mas sem a lista de contas (cache local, API antiga).
+        lista.push({
+          chave: `${p.id}|`,
+          provedorId: p.id,
+          provedorLabel: p.label,
+          conta: null,
+          rotulo: p.label,
+        });
+        continue;
+      }
+      for (const c of contas) {
+        lista.push({
+          chave: `${p.id}|${c.contaRef}`,
+          provedorId: p.id,
+          provedorLabel: p.label,
+          conta: c.contaRef || null,
+          rotulo: c.conta ?? (c.contaRef || p.label),
+        });
+      }
+    }
+    return lista;
+  }, [isConnected, getContas]);
+  const usarCaixaReal = isAuthenticated && caixas.length > 0;
+
+  // Qual caixa está aberta: uma conta específica ou "Todas" (mescladas).
+  const [selecao, setSelecao] = useState<string>(TODAS);
+  const ativas = useMemo(() => {
+    const escolhida = caixas.filter((c) => c.chave === selecao);
+    return escolhida.length > 0 ? escolhida : caixas;
+  }, [caixas, selecao]);
+  const unica = ativas.length === 1 ? ativas[0] : null;
+
+  // Estado por caixa (chave → páginas lidas). Trocar de caixa reaproveita o
+  // que já foi lido; "Atualizar" zera tudo e lê a primeira página de novo.
+  const [porCaixa, setPorCaixa] = useState<Record<string, EstadoCaixa>>({});
+  /** Muda a cada "Atualizar": respostas de antes da recarga são descartadas. */
+  const geracao = useRef(0);
+
+  const lerPagina = useCallback(
+    async (caixa: Caixa, cursor: string | null) => {
+      const gen = geracao.current;
+      setPorCaixa((prev) => ({
+        ...prev,
+        [caixa.chave]: {
+          emails: prev[caixa.chave]?.emails ?? [],
+          proximaPagina: prev[caixa.chave]?.proximaPagina ?? null,
+          conta: prev[caixa.chave]?.conta ?? null,
+          erro: null,
+          carregando: true,
+        },
+      }));
+      try {
+        const r = await fetchCaixaDeEntradaApi(caixa.provedorId, {
+          conta: caixa.conta,
+          cursor,
+        });
+        if (gen !== geracao.current) return;
+        setPorCaixa((prev) => {
+          const anteriores = cursor ? (prev[caixa.chave]?.emails ?? []) : [];
+          const vistos = new Set(anteriores.map((e) => e.id));
+          const novos = r.emails
+            .map((e) => idNaCaixa(caixa, e))
+            .filter((e) => !vistos.has(e.id));
+          return {
+            ...prev,
+            [caixa.chave]: {
+              emails: [...anteriores, ...novos],
+              proximaPagina: r.proximaPagina,
+              conta: r.conta ?? caixa.conta,
+              erro: null,
+              carregando: false,
+            },
+          };
+        });
+      } catch (err) {
+        if (gen !== geracao.current) return;
+        setPorCaixa((prev) => ({
+          ...prev,
+          [caixa.chave]: {
+            emails: prev[caixa.chave]?.emails ?? [],
+            proximaPagina: prev[caixa.chave]?.proximaPagina ?? null,
+            conta: prev[caixa.chave]?.conta ?? caixa.conta,
+            erro: mensagemErro(
+              err,
+              `Não foi possível ler a caixa do ${caixa.provedorLabel}. Tente novamente.`,
+            ),
+            carregando: false,
+          },
+        }));
+      }
+    },
+    [],
   );
-  const usarCaixaReal = isAuthenticated && !!provedor;
 
-  // Caixa real e erro carregam o provedor de origem: assim, ao trocar de
-  // conector, o que era do anterior simplesmente deixa de valer — sem precisar
-  // limpar estado num efeito.
-  const [dados, setDados] = useState<{
-    provedorId: string;
-    conta: string | null;
-    emails: EmailItem[];
-  } | null>(null);
-  const [erroCarga, setErroCarga] = useState<{
-    provedorId: string;
-    texto: string;
-  } | null>(null);
-  /** Recarga manual (botão Atualizar) — muda para disparar o efeito de novo. */
-  const [recarga, setRecarga] = useState(0);
-  const [atualizando, setAtualizando] = useState(false);
+  // Primeira página de cada caixa aberta que ainda não foi lida: na entrada
+  // da tela, ao trocar de caixa e depois de "Atualizar".
+  const faltando = usarCaixaReal
+    ? ativas.filter((c) => !porCaixa[c.chave])
+    : [];
+  const chavesFaltando = faltando.map((c) => c.chave).join(",");
+  useEffect(() => {
+    if (!chavesFaltando) return;
+    for (const c of faltando) void lerPagina(c, null);
+    // `faltando` deriva de `chavesFaltando`; depender dele dispararia a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chavesFaltando, lerPagina]);
 
-  const doProvedor =
-    provedor && dados?.provedorId === provedor.id ? dados : null;
-  const caixaReal = doProvedor?.emails ?? null;
-  const conta = doProvedor?.conta ?? null;
+  const carregar = useCallback(() => {
+    geracao.current += 1;
+    setPorCaixa({});
+  }, []);
+
+  // "Carregar mais antigos": a próxima página de cada caixa aberta que tem
+  // mais. Em "Todas", cada conta pagina pelo seu próprio cursor.
+  const comMais = usarCaixaReal
+    ? ativas.filter((c) => {
+        const s = porCaixa[c.chave];
+        return s && !s.carregando && !s.erro && s.proximaPagina;
+      })
+    : [];
+  const carregarMais = () => {
+    for (const c of comMais) void lerPagina(c, porCaixa[c.chave]!.proximaPagina);
+  };
+
+  const estados = ativas.map((c) => porCaixa[c.chave]);
+  const caixaReal = usarCaixaReal
+    ? estados.every((s) => s && (!s.carregando || s.emails.length > 0))
+      ? estados.flatMap((s) => s?.emails ?? [])
+      : estados.some((s) => s && s.emails.length > 0)
+        ? estados.flatMap((s) => s?.emails ?? [])
+        : null
+    : null;
+  const conta = unica ? (porCaixa[unica.chave]?.conta ?? unica.conta) : null;
+  const errosCaixas = ativas
+    .map((c) => ({ c, erro: porCaixa[c.chave]?.erro }))
+    .filter((x): x is { c: Caixa; erro: string } => !!x.erro);
   const erro =
-    provedor && erroCarga?.provedorId === provedor.id ? erroCarga.texto : null;
-  // Há provedor, ainda não há caixa nem erro → a primeira leitura está em voo.
-  const carregando = (usarCaixaReal && !caixaReal && !erro) || atualizando;
+    errosCaixas.length === 0
+      ? null
+      : errosCaixas.length === 1 && unica
+        ? errosCaixas[0].erro
+        : errosCaixas.map((x) => `${x.c.rotulo}: ${x.erro}`).join(" ");
+  const carregando =
+    usarCaixaReal && estados.some((s) => !s || s.carregando);
+  const carregandoMais =
+    usarCaixaReal &&
+    estados.some((s) => s && s.carregando && s.emails.length > 0);
 
   const [lidos, setLidos] = useState<string[]>(() =>
     readJSON<string[]>(LIDOS_BASE, []),
@@ -239,45 +397,12 @@ export default function Email() {
   const [memEmail, setMemEmail] = useState<EmailItem | null>(null);
   const [grupoEmail, setGrupoEmail] = useState<EmailItem | null>(null);
 
-  // Lê a caixa do provedor conectado: na entrada da tela, ao trocar de
-  // conector e a cada clique em "Atualizar".
-  useEffect(() => {
-    if (!usarCaixaReal || !provedor) return;
-    const { id, label } = provedor;
-    let vivo = true;
-    (async () => {
-      try {
-        const { conta, emails } = await fetchCaixaDeEntradaApi(id);
-        if (!vivo) return;
-        setDados({ provedorId: id, conta, emails });
-        setErroCarga(null);
-      } catch (err) {
-        if (!vivo) return;
-        setErroCarga({
-          provedorId: id,
-          texto: mensagemErro(
-            err,
-            `Não foi possível ler a caixa do ${label}. Tente novamente.`,
-          ),
-        });
-      } finally {
-        if (vivo) setAtualizando(false);
-      }
-    })();
-    return () => {
-      vivo = false;
-    };
-  }, [usarCaixaReal, provedor, recarga]);
-
-  const carregar = useCallback(() => {
-    setAtualizando(true);
-    setRecarga((n) => n + 1);
-  }, []);
-
   // Fonte da lista: a caixa do provedor quando há conector; o mock no demo.
   const caixa = useMemo(
     () => (usarCaixaReal ? (caixaReal ?? []) : emailsMock),
-    [usarCaixaReal, caixaReal],
+    // `caixaReal` é recalculado a cada render; o que importa é o estado lido.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [usarCaixaReal, porCaixa, ativas],
   );
 
   useEffect(() => writeJSON(LIDOS_BASE, lidos), [lidos]);
@@ -441,7 +566,9 @@ export default function Email() {
             </PageTitle>
             <p className="dark:text-dark-300 truncate text-sm text-gray-400">
               {usarCaixaReal
-                ? `Caixa de entrada do ${provedor!.label}${conta ? ` · ${conta}` : ""}`
+                ? unica
+                  ? `Caixa de entrada do ${unica.provedorLabel}${(conta ?? (unica.rotulo !== unica.provedorLabel ? unica.rotulo : null)) ? ` · ${conta ?? unica.rotulo}` : ""}`
+                  : `Todas as caixas · ${ativas.length} contas`
                 : "Leia a caixa de entrada e guarde o que importa no Repositório ou num grupo."}
             </p>
           </div>
@@ -451,6 +578,24 @@ export default function Email() {
                 {naoLidos} não {naoLidos === 1 ? "lido" : "lidos"}
               </Badge>
             )}
+            {usarCaixaReal && caixas.length > 1 && (
+              <select
+                value={ativas.length === caixas.length && caixas.length > 1 ? TODAS : selecao}
+                onChange={(e) => {
+                  setSelecao(e.target.value);
+                  setAbertoId(null);
+                }}
+                aria-label="Caixa de entrada"
+                className="form-select dark:border-dark-500 dark:bg-dark-800 dark:text-dark-100 text-xs-plus h-8 max-w-[14rem] rounded-lg border border-gray-300 bg-white py-1 ps-3 pe-8 text-gray-600"
+              >
+                <option value={TODAS}>Todas as caixas</option>
+                {caixas.map((c) => (
+                  <option key={c.chave} value={c.chave}>
+                    {c.rotulo === c.provedorLabel ? c.rotulo : `${c.rotulo} (${c.provedorLabel})`}
+                  </option>
+                ))}
+              </select>
+            )}
             {usarCaixaReal && (
               <Button
                 variant="outlined"
@@ -458,12 +603,12 @@ export default function Email() {
                 disabled={carregando}
                 className="text-xs-plus h-8 gap-1.5 px-2.5"
               >
-                {carregando ? (
+                {carregando && !carregandoMais ? (
                   <Spinner className="size-4" />
                 ) : (
                   <ArrowPathIcon className="size-4" />
                 )}
-                {carregando ? "Atualizando…" : "Atualizar"}
+                {carregando && !carregandoMais ? "Atualizando…" : "Atualizar"}
               </Button>
             )}
           </div>
@@ -555,7 +700,7 @@ export default function Email() {
               <div className="flex items-center justify-center gap-2 px-3 py-8">
                 <Spinner className="size-4" />
                 <p className="dark:text-dark-400 text-sm text-gray-400">
-                  Lendo a caixa do {provedor?.label}…
+                  {unica ? `Lendo a caixa do ${unica.provedorLabel}…` : "Lendo as caixas de entrada…"}
                 </p>
               </div>
             ) : emails.length === 0 ? (
@@ -653,6 +798,18 @@ export default function Email() {
                   );
                 })}
               </ul>
+            )}
+            {/* E-mails mais antigos: próxima página de cada caixa aberta. */}
+            {(comMais.length > 0 || carregandoMais) && (
+              <Button
+                variant="flat"
+                onClick={carregarMais}
+                disabled={carregandoMais || comMais.length === 0}
+                className="text-xs-plus mt-1 h-9 w-full gap-1.5"
+              >
+                {carregandoMais && <Spinner className="size-4" />}
+                {carregandoMais ? "Carregando…" : "Carregar mais antigos"}
+              </Button>
             )}
           </aside>
 

@@ -16,18 +16,34 @@ export interface CampoCredencial {
   /** Id enviado à API (e validado contra a spec do backend). */
   id: string;
   label: string;
-  /** `senha` mascara a digitação; `url` valida o formato antes de enviar. */
-  tipo: "texto" | "senha" | "url";
+  /**
+   * `senha` mascara a digitação; `url` valida o formato antes de enviar;
+   * `numero` aceita só dígitos; `opcoes` vira um seletor; `booleano` vira uma
+   * caixa de marcar (valor "sim" ou vazio).
+   */
+  tipo: "texto" | "senha" | "url" | "numero" | "opcoes" | "booleano";
   obrigatorio: boolean;
   placeholder?: string;
   /** Uma linha dizendo de onde no painel do provedor o valor sai. */
   ajuda?: string;
+  /** Valor inicial do formulário. */
+  padrao?: string;
+  /** Escolhas do tipo `opcoes`. */
+  opcoes?: { valor: string; label: string }[];
 }
 
 export interface EspecificacaoCredenciais {
   /** Onde criar/achar as credenciais, mostrado no topo do formulário. */
   origem: string;
+  /** Aviso destacado no formulário e no painel do conector. */
+  aviso?: string;
   campos: CampoCredencial[];
+  /**
+   * Campo cujo valor escolhe um preset; trocar o valor preenche os campos do
+   * preset (ex.: Proton Mail Bridge → 127.0.0.1, 1143/1025, STARTTLS).
+   */
+  presetCampo?: string;
+  presets?: Record<string, Record<string, string>>;
 }
 
 export const CREDENCIAIS_POR_CONECTOR: Record<
@@ -202,6 +218,103 @@ export const CREDENCIAIS_POR_CONECTOR: Record<
         obrigatorio: false,
         ajuda:
           "Opcional: só se você também for disparar Zaps pela API REST do Zapier.",
+      },
+    ],
+  },
+
+  // Caixa IMAP/SMTP — conexão PESSOAL, e a pessoa pode ter várias contas.
+  // O Proton Mail Bridge expõe a conta Proton como IMAP/SMTP nesta máquina.
+  imap: {
+    origem:
+      "Informe o servidor IMAP/SMTP da sua caixa. Para o Proton Mail, abra o Proton Mail Bridge e copie o usuário e a senha que ele mostra para a conta.",
+    aviso:
+      "O Proton Mail Bridge roda no seu computador: só funciona no Oracle Desktop, que fala com o Bridge em 127.0.0.1. Na versão web, use um servidor IMAP acessível pela internet.",
+    presetCampo: "preset",
+    presets: {
+      proton: {
+        host: "127.0.0.1",
+        portaImap: "1143",
+        portaSmtp: "1025",
+        seguranca: "starttls",
+        certificadoLocal: "sim",
+      },
+      personalizado: {
+        host: "",
+        portaImap: "993",
+        portaSmtp: "465",
+        seguranca: "tls",
+        certificadoLocal: "",
+      },
+    },
+    campos: [
+      {
+        id: "preset",
+        label: "Tipo de conta",
+        tipo: "opcoes",
+        obrigatorio: false,
+        padrao: "proton",
+        opcoes: [
+          { valor: "proton", label: "Proton Mail Bridge" },
+          { valor: "personalizado", label: "Personalizado (outro servidor IMAP)" },
+        ],
+      },
+      {
+        id: "host",
+        label: "Servidor",
+        tipo: "texto",
+        obrigatorio: true,
+        padrao: "127.0.0.1",
+        placeholder: "imap.exemplo.com",
+      },
+      {
+        id: "portaImap",
+        label: "Porta IMAP",
+        tipo: "numero",
+        obrigatorio: true,
+        padrao: "1143",
+      },
+      {
+        id: "portaSmtp",
+        label: "Porta SMTP",
+        tipo: "numero",
+        obrigatorio: false,
+        padrao: "1025",
+        ajuda: "Para enviar e-mails por esta conta. Em branco, a conta só lê.",
+      },
+      {
+        id: "seguranca",
+        label: "Segurança",
+        tipo: "opcoes",
+        obrigatorio: false,
+        padrao: "starttls",
+        opcoes: [
+          { valor: "starttls", label: "STARTTLS" },
+          { valor: "tls", label: "TLS (SSL)" },
+        ],
+      },
+      {
+        id: "usuario",
+        label: "Usuário (e-mail)",
+        tipo: "texto",
+        obrigatorio: true,
+        placeholder: "voce@proton.me",
+      },
+      {
+        id: "senha",
+        label: "Senha",
+        tipo: "senha",
+        obrigatorio: true,
+        ajuda:
+          "No Proton Mail Bridge, é a senha gerada pelo Bridge (não a senha da sua conta Proton).",
+      },
+      {
+        id: "certificadoLocal",
+        label: "Confiar no certificado local (Proton Mail Bridge)",
+        tipo: "booleano",
+        obrigatorio: false,
+        padrao: "sim",
+        ajuda:
+          "O Bridge usa um certificado próprio. Só é aceito quando o servidor é esta máquina (127.0.0.1).",
       },
     ],
   },

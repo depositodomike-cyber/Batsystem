@@ -1,5 +1,9 @@
 import { createSafeContext } from "@/utils/createSafeContext";
-import type { CredenciaisResumo } from "@/services/api/conectores";
+import type {
+  ConectorStatus,
+  ContaConectada,
+  CredenciaisResumo,
+} from "@/services/api/conectores";
 
 // ----------------------------------------------------------------------
 
@@ -34,6 +38,18 @@ export interface ConnectorsContextValue {
    * Rejeita se a API não responder.
    */
   sincronizar: () => Promise<void>;
+  /**
+   * Contas conectadas do conector (Gmail, Outlook e IMAP podem ter várias),
+   * da mais antiga para a mais nova. Vazio quando desconectado ou sem API.
+   */
+  getContas: (id: string) => ContaConectada[];
+  /**
+   * Aplica o estado que o servidor acabou de devolver para um conector
+   * (salvar credenciais, ressincronizar), sem esperar um novo GET.
+   */
+  aplicarStatus: (status: ConectorStatus) => void;
+  /** Desconecta UMA conta de um conector multiconta e recarrega o estado. */
+  desconectarConta: (id: string, conta: string) => Promise<void>;
 }
 
 export const [ConnectorsContext, useConnectorsContext] =

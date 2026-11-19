@@ -11,7 +11,25 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { CryptoService } from '@/ai/crypto';
 import { OauthStateService } from './oauth-state.service';
 import { RETORNO_DESKTOP, type OrigemOauth } from './oauth-retorno';
-import { chaveConexao, ehPessoal, titularDe } from './titular';
+import { chaveConexao, contaRefDe, ehMulticonta, ehPessoal, titularDe } from './titular';
+
+/** O que o serviço lê de uma linha de empresa_conectores. */
+interface VinculoOauth {
+  id: string;
+  accessTokenEncrypted: string | null;
+  refreshTokenEncrypted: string | null;
+  tokenExpiresAt: Date | null;
+  teamId: string | null;
+  teamName: string | null;
+  contaRef: string;
+}
+
+/** Resultado de ressincronizar uma conta OAuth. */
+export interface ResultadoSincronizacaoOauth {
+  conta: string | null;
+  ok: boolean;
+  erro?: string;
+}
 
 /** Família do conector — cada controller só aceita os provedores da sua. */
 export type ProviderKind = 'email' | 'agenda' | 'drive';
@@ -259,11 +277,22 @@ export class OauthProviderService {
     providerId: string,
     kind: ProviderKind,
     origem?: OrigemOauth,
+    opcoes: { adicionarConta?: boolean } = {},
   ): string {
     const provider = this.requireProvider(providerId, kind);
     const pkce = provider.pkce ? novoPkce() : null;
+    // "Adicionar outra conta": o provedor precisa mostrar o seletor de
+    // contas, senão reaproveita em silêncio a conta já logada no navegador.
+    const seletor: Record<string, string> = opcoes.adicionarConta
+      ? {
+          prompt: provider.google
+            ? `${provider.extraAuthorizeParams.prompt ?? 'consent'} select_account`
+            : 'select_account',
+        }
+      : {};
     const params = new URLSearchParams({
       ...provider.extraAuthorizeParams,
+      ...seletor,
       client_id: this.clientId(provider),
       scope: provider.scopes,
       redirect_uri: this.redirectUrl(provider),
@@ -344,12 +373,16 @@ export class OauthProviderService {
       scopes: tokens.scope ?? provider.scopes,
     };
     const titular = titularDe(provider.id, usuarioId ?? null);
+    // Multiconta (Gmail, Outlook): cada e-mail autorizado é uma linha; voltar
+    // com a mesma conta só renova os tokens dela.
+    const contaRef = contaRefDe(provider.id, conta.email);
     await this.prisma.empresaConector.upsert({
-      where: chaveConexao(empresaId, provider.id, usuarioId ?? null),
+      where: chaveConexao(empresaId, provider.id, usuarioId ?? null, contaRef),
       create: {
         empresaId,
         connectorId: provider.id,
         titular,
+        contaRef,
         usuarioId: titular || null,
         ...credenciais,
       },
@@ -360,21 +393,57 @@ export class OauthProviderService {
   }
 
   /**
-   * Access token válido do tenant, renovando pelo refresh token quando
-   * faltar menos de um minuto para expirar. É o ponto de entrada para
-   * qualquer chamada à API do provedor.
+   * Access token válido, renovando pelo refresh token quando faltar menos de
+   * um minuto para expirar (ou sempre, com `forcarRenovacao`). É o ponto de
+   * entrada para qualquer chamada à API do provedor.
+   *
+   * `conta`: qual conta, nos conectores com várias (Gmail, Outlook); ausente,
+   * a primeira conectada.
    */
   async getAccessToken(
     empresaId: string,
     usuarioId: string,
     providerId: string,
     kind: ProviderKind,
+    conta?: string | null,
+    opcoes: { forcarRenovacao?: boolean } = {},
   ): Promise<string> {
     const provider = this.requireProvider(providerId, kind);
-    // Só a conexão DESTE usuário: a caixa de outro membro não existe para ele.
-    const vinculo = await this.prisma.empresaConector.findUnique({
-      where: chaveConexao(empresaId, provider.id, usuarioId),
+    const vinculo = await this.vinculoDe(empresaId, usuarioId, provider, conta);
+    return this.tokenDoVinculo(provider, vinculo, opcoes.forcarRenovacao ?? false);
+  }
+
+  /**
+   * Vínculo DESTE usuário (a caixa de outro membro não existe para ele):
+   * a conta pedida ou, sem conta, a primeira conectada.
+   */
+  private async vinculoDe(
+    empresaId: string,
+    usuarioId: string,
+    provider: OauthProvider,
+    conta?: string | null,
+  ): Promise<VinculoOauth | null> {
+    if (conta || !ehMulticonta(provider.id)) {
+      return this.prisma.empresaConector.findUnique({
+        where: chaveConexao(empresaId, provider.id, usuarioId, conta),
+      });
+    }
+    return this.prisma.empresaConector.findFirst({
+      where: {
+        empresaId,
+        connectorId: provider.id,
+        titular: titularDe(provider.id, usuarioId),
+        accessTokenEncrypted: { not: null },
+      },
+      orderBy: { criadoEm: 'asc' },
     });
+  }
+
+  private async tokenDoVinculo(
+    provider: OauthProvider,
+    vinculo: VinculoOauth | null,
+    forcar: boolean,
+  ): Promise<string> {
     if (!vinculo?.accessTokenEncrypted) {
       // "ainda não foi autorizado" é o que o front reconhece (ehNaoConectado).
       throw new BadRequestException(
@@ -384,7 +453,7 @@ export class OauthProviderService {
     }
 
     const expiraEm = vinculo.tokenExpiresAt?.getTime() ?? 0;
-    if (expiraEm > Date.now() + 60_000) {
+    if (!forcar && expiraEm > Date.now() + 60_000) {
       return this.crypto.decrypt(vinculo.accessTokenEncrypted);
     }
     if (!vinculo.refreshTokenEncrypted) {
@@ -425,16 +494,70 @@ export class OauthProviderService {
     usuarioId: string,
     providerId: string,
     kind: ProviderKind,
+    conta?: string | null,
   ): Promise<string> {
     const provider = this.requireProvider(providerId, kind);
-    const token = await this.getAccessToken(empresaId, usuarioId, provider.id, kind);
-    const conta = await provider.fetchAccount(token);
-    if (!conta.email) {
+    const token = await this.getAccessToken(empresaId, usuarioId, provider.id, kind, conta);
+    const dados = await provider.fetchAccount(token);
+    if (!dados.email) {
       throw new ServiceUnavailableException(
         `${provider.label} não devolveu a conta autorizada. Tente reconectar.`,
       );
     }
-    return conta.email;
+    return dados.email;
+  }
+
+  /**
+   * Ressincronizar: renova o token à força (prova que o refresh token ainda
+   * vale), relê a conta no provedor e atualiza o rótulo. Sem `conta`, faz em
+   * todas as contas do conector. Uma conta com problema não impede as outras.
+   */
+  async sincronizar(
+    empresaId: string,
+    usuarioId: string,
+    providerId: string,
+    conta?: string | null,
+  ): Promise<ResultadoSincronizacaoOauth[]> {
+    const provider = PROVIDERS.find((p) => p.id === providerId);
+    if (!provider) throw new NotFoundException(`Provedor "${providerId}" não usa OAuth.`);
+    const vinculos = await this.prisma.empresaConector.findMany({
+      where: {
+        empresaId,
+        connectorId: provider.id,
+        titular: titularDe(provider.id, usuarioId),
+        ...(conta ? { contaRef: contaRefDe(provider.id, conta) } : {}),
+      },
+      orderBy: { criadoEm: 'asc' },
+    });
+    const resultados: ResultadoSincronizacaoOauth[] = [];
+    for (const v of vinculos) {
+      try {
+        const token = await this.tokenDoVinculo(provider, v, true);
+        const dados = await provider.fetchAccount(token);
+        if (!dados.email) {
+          throw new ServiceUnavailableException(
+            `${provider.label} não devolveu a conta autorizada. Tente reconectar.`,
+          );
+        }
+        await this.prisma.empresaConector.update({
+          where: { id: v.id },
+          data: { teamName: dados.email, teamId: dados.id || v.teamId },
+        });
+        resultados.push({ conta: dados.email, ok: true });
+      } catch (err) {
+        resultados.push({
+          conta: v.teamName ?? (v.contaRef || null),
+          ok: false,
+          erro: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    return resultados;
+  }
+
+  /** Este conector se conecta por um dos fluxos OAuth daqui? */
+  static ehOauth(connectorId: string): boolean {
+    return PROVIDERS.some((p) => p.id === connectorId);
   }
 
   /** Este conector é um dos conectores Google (Gmail, Calendar, Drive)? */
@@ -458,10 +581,11 @@ export class OauthProviderService {
     empresaId: string,
     usuarioId: string | null,
     connectorId: string,
+    conta?: string | null,
   ): Promise<void> {
     if (!usuarioId) return; // Google é sempre pessoal.
     const vinculo = await this.prisma.empresaConector.findUnique({
-      where: chaveConexao(empresaId, connectorId, usuarioId),
+      where: chaveConexao(empresaId, connectorId, usuarioId, conta),
     });
     const cifrado =
       vinculo?.refreshTokenEncrypted ?? vinculo?.accessTokenEncrypted;

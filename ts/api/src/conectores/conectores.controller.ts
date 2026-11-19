@@ -69,14 +69,36 @@ export class ConectoresController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() dto: SalvarCredenciaisDto,
+    /** IMAP: conta sendo editada (ausente = conta nova). */
+    @Query('conta') conta?: string,
   ) {
     await this.acesso.exigirPodeAlterar(user, id);
-    return this.conectores.salvarCredenciais(user.empresaId, id, dto.campos);
+    return this.conectores.salvarCredenciais(user.empresaId, user.id, id, dto.campos, conta);
   }
 
-  @Delete(':id')
-  async disconnect(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+  /**
+   * POST /conectores/:id/sincronizar?conta= → "Ressincronizar": força a
+   * renovação do token (OAuth) ou um novo login (IMAP), confirma a conta no
+   * provedor e atualiza o rótulo. Sem `conta`, todas as contas do conector.
+   */
+  @Post(':id/sincronizar')
+  async sincronizar(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Query('conta') conta?: string,
+  ) {
     await this.acesso.exigirPodeAlterar(user, id);
-    return this.conectores.disconnect(user.empresaId, user.id, id);
+    return this.conectores.sincronizar(user.empresaId, user.id, id, conta);
+  }
+
+  /** DELETE /conectores/:id?conta= → sem `conta`, desconecta todas as contas. */
+  @Delete(':id')
+  async disconnect(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Query('conta') conta?: string,
+  ) {
+    await this.acesso.exigirPodeAlterar(user, id);
+    return this.conectores.disconnect(user.empresaId, user.id, id, conta);
   }
 }

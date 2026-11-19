@@ -15,7 +15,8 @@ export function PromptBar({
   onSubmit,
 }: {
   placeholder: string;
-  hint: string;
+  /** Sem hint (ex.: Conversa, onde a fonte é sempre Auto) a linha só tem o enviar. */
+  hint?: string;
   onSubmit: (text: string) => void;
 }) {
   const [value, setValue] = useState("");
@@ -50,9 +51,11 @@ export function PromptBar({
         <div className="flex items-center gap-2 px-2 py-2">
           {/* `min-w-0` + `truncate`: um hint longo ("Pergunte ao squad …")
               empurrava o botão Enviar para fora da caixa em telas estreitas. */}
-          <span className="dark:text-dark-400 ml-2 min-w-0 truncate text-xs text-gray-500">
-            → {hint}
-          </span>
+          {hint && (
+            <span className="dark:text-dark-400 ml-2 min-w-0 truncate text-xs text-gray-500">
+              → {hint}
+            </span>
+          )}
           <div className="ml-auto flex shrink-0 items-center gap-3">
             <span className="dark:text-dark-400 hidden font-mono text-xs text-gray-400 sm:inline">
               ⌘↵ enviar

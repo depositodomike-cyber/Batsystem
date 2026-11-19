@@ -7,8 +7,10 @@ import { useDocumentoUpload } from "@/app/contexts/documento-upload/context";
 import type { DocumentoUpload } from "@/app/contexts/documento-upload/context";
 
 // ----------------------------------------------------------------------
-// Conteúdo da aba "Documento" do UploadModal. O processamento permanece dentro
-// do modal; a página de visualização só abre depois que o resultado estiver pronto.
+// Fluxo "Documento" da aba Arquivo do UploadModal. O processamento permanece
+// dentro do modal; a página de visualização só abre depois que o resultado
+// estiver pronto. Com `arquivo` controlado (ArquivoUploadPanel), o seletor de
+// arquivo fica de fora e o texto colado só aparece sem arquivo escolhido.
 // ----------------------------------------------------------------------
 
 const ACCEPT = ".txt,.md,.markdown,.pdf,.docx,.csv,.json,.log";
@@ -17,6 +19,10 @@ export interface DocumentoUploadPanelProps {
   onBusyChange?: (busy: boolean) => void;
   onFinished?: (upload: DocumentoUpload) => void;
   onFailed?: (mensagem: string) => void;
+  /** Arquivo escolhido fora do painel (dropzone único). `undefined` = não controlado. */
+  arquivo?: File | null;
+  /** Pede ao dono do arquivo controlado para limpá-lo. */
+  onLimparArquivo?: () => void;
 }
 
 function errMessage(err: unknown): string {
@@ -28,9 +34,18 @@ export function DocumentoUploadPanel({
   onBusyChange,
   onFinished,
   onFailed,
+  arquivo: arquivoControlado,
+  onLimparArquivo,
 }: DocumentoUploadPanelProps) {
   const { iniciar } = useDocumentoUpload();
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  const controlado = arquivoControlado !== undefined;
+  const [arquivoLocal, setArquivoLocal] = useState<File | null>(null);
+  const arquivo = controlado ? arquivoControlado : arquivoLocal;
+  const setArquivo = (f: File | null) => {
+    if (controlado) {
+      if (!f) onLimparArquivo?.();
+    } else setArquivoLocal(f);
+  };
   const [texto, setTexto] = useState("");
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
@@ -95,9 +110,10 @@ export function DocumentoUploadPanel({
       }}
       className="flex flex-col gap-3"
     >
+      {!(controlado && arquivo) && (
       <div>
         <label className="dark:text-dark-200 text-xs-plus mb-1 block font-medium text-gray-600">
-          Cole o conteúdo do documento
+          {controlado ? "— ou — cole o conteúdo do documento" : "Cole o conteúdo do documento"}
         </label>
         <MemoriaTextarea
           value={texto}
@@ -107,7 +123,9 @@ export function DocumentoUploadPanel({
           className="form-textarea dark:border-dark-500 dark:bg-dark-800 dark:text-dark-100 w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-400"
         />
       </div>
+      )}
 
+      {!controlado && (
       <div>
         <label className="dark:text-dark-200 text-xs-plus mb-2 block font-medium text-gray-600">
           — ou — envie um arquivo{" "}
@@ -128,6 +146,7 @@ export function DocumentoUploadPanel({
           </span>
         </div>
       </div>
+      )}
 
       {erro && (
         <div className="text-xs-plus rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400">

@@ -28,7 +28,7 @@ import { PASTA_MEMORIA } from "./memoria-pastas";
 // ----------------------------------------------------------------------
 // Página do documento — destino permanente do upload. Enquanto a IA analisa,
 // mostra "Arquivo recebido" + "Analisando conteúdo". Depois, as mesmas
-// informações e ações que antes viviam no DocumentoModal.
+// informações e ações que antes viviam no antigo modal de Documento.
 // ----------------------------------------------------------------------
 
 export default function Documento() {

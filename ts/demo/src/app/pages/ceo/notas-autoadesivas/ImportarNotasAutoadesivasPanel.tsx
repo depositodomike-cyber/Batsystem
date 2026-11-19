@@ -1,20 +1,21 @@
 // ----------------------------------------------------------------------
-// Repositório › Adicionar › Notas Autoadesivas (Windows).
+// Upload › aba "Notas Autoadesivas" (Windows).
 //
 // 1) A pessoa escolhe plum.sqlite (+ plum.sqlite-wal) da pasta do app;
 // 2) revisa as notas (busca, seleção, o que já está no Repositório);
 // 3) importa: cada nota vira um .md em "Notas Autoadesivas/" (ver importacao.ts).
 // Tudo no navegador, sem IA: o banco não sai do computador.
+//
+// Vive dentro do UploadModal (keepMounted): o estado sobrevive à troca de aba
+// e à minimização; "Concluir" volta ao primeiro passo e fecha a janela.
 // ----------------------------------------------------------------------
 
-import { useMemo, useRef, useState } from "react";
-import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from "@headlessui/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircleIcon,
   ClipboardDocumentIcon,
   ExclamationTriangleIcon,
   MagnifyingGlassIcon,
-  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { toast } from "sonner";
 
@@ -48,43 +49,16 @@ function dataCurta(iso: string | null): string {
   return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-export function ImportarNotasAutoadesivas({ aberto, onClose }: { aberto: boolean; onClose: () => void }) {
-  return (
-    <Transition show={aberto}>
-      <Dialog onClose={() => undefined} className="relative z-60">
-        <TransitionChild
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm transition-opacity dark:bg-black/40" />
-        </TransitionChild>
-        <div className="fixed inset-0 flex items-center justify-center overflow-y-auto p-2 sm:p-4">
-          <TransitionChild
-            enter="ease-out duration-300"
-            enterFrom="opacity-0 scale-95"
-            enterTo="opacity-100 scale-100"
-            leave="ease-in duration-200"
-            leaveFrom="opacity-100 scale-100"
-            leaveTo="opacity-0 scale-95"
-          >
-            <DialogPanel className="dark:bg-dark-750 flex h-[88vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-xl">
-              {/* Conteúdo só existe aberto: cada abertura começa do zero. */}
-              <Conteudo onClose={onClose} />
-            </DialogPanel>
-          </TransitionChild>
-        </div>
-      </Dialog>
-    </Transition>
-  );
-}
-
 type Fase = "arquivo" | "revisar" | "importando" | "concluido";
 
-function Conteudo({ onClose }: { onClose: () => void }) {
+export interface ImportarNotasAutoadesivasPanelProps {
+  /** Lendo o banco ou gravando notas: o modal trava o X e as abas. */
+  onBusyChange?: (busy: boolean) => void;
+  /** "Concluir" no fim da importação. */
+  onConcluir?: () => void;
+}
+
+export function ImportarNotasAutoadesivasPanel({ onBusyChange, onConcluir }: ImportarNotasAutoadesivasPanelProps) {
   const [fase, setFase] = useState<Fase>("arquivo");
   const [lendo, setLendo] = useState(false);
   const [erro, setErro] = useState("");
@@ -98,6 +72,12 @@ function Conteudo({ onClose }: { onClose: () => void }) {
   const [pasta, setPasta] = useState(PASTA_NOTAS_AUTOADESIVAS);
   const [itens, setItens] = useState<ItemNota[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const ocupado = lendo || fase === "importando";
+  useEffect(() => {
+    onBusyChange?.(ocupado);
+    return () => onBusyChange?.(false);
+  }, [ocupado, onBusyChange]);
 
   const ler = async (lista: FileList | null) => {
     const arquivos = Array.from(lista ?? []);
@@ -117,6 +97,7 @@ function Conteudo({ onClose }: { onClose: () => void }) {
       setIndice(idx);
       // Já marcadas: as novas e as que mudaram desde a última importação.
       setSelecao(new Set(lidas.filter((n) => situacaoDaNota(n, idx) !== "existe").map((n) => n.id)));
+      setBusca("");
       setFase("revisar");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível ler o arquivo.");
@@ -165,95 +146,81 @@ function Conteudo({ onClose }: { onClose: () => void }) {
     if (falhas) toast.error(`${falhas} ${falhas === 1 ? "nota não foi gravada" : "notas não foram gravadas"}.`);
   };
 
+  const concluir = () => {
+    setFase("arquivo");
+    setNotas([]);
+    setItens([]);
+    setSelecao(new Set());
+    setBusca("");
+    setErro("");
+    onConcluir?.();
+  };
+
   const copiarCaminho = () => {
     void navigator.clipboard
       ?.writeText(PASTA_STICKY)
       .then(() => toast.success("Caminho copiado. Cole na barra de endereço da janela de arquivos."));
   };
 
-  const cabecalho = (
-    <div className="dark:border-dark-500 flex items-center justify-between border-b border-gray-200 px-4 py-3 sm:px-6">
-      <div className="min-w-0">
-        <DialogTitle as="h3" className="dark:text-dark-50 text-base font-semibold text-gray-800">
-          Importar Notas Autoadesivas
-        </DialogTitle>
-        <p className="dark:text-dark-300 text-xs text-gray-500">
-          Do app Notas Autoadesivas do Windows para o Repositório, como notas .md. Sem IA e sem tokens.
-        </p>
-      </div>
-      <Button
-        variant="flat"
-        isIcon
-        className="size-8 rounded-full"
-        onClick={onClose}
-        disabled={fase === "importando"}
-        aria-label="Fechar"
-      >
-        <XMarkIcon className="size-5" />
-      </Button>
-    </div>
-  );
-
   // ------------------------------------------------------------ arquivo
   if (fase === "arquivo") {
     return (
-      <>
-        {cabecalho}
-        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          <ol className="dark:text-dark-200 list-decimal space-y-3 pl-5 text-sm text-gray-700">
-            <li>
-              <b>Feche o app Notas Autoadesivas</b> (assim as últimas edições ficam gravadas no banco).
-            </li>
-            <li>
-              Clique em <b>Escolher arquivos</b> e, na janela que abrir, cole este caminho na barra de
-              endereço:
-              <div className="dark:bg-dark-800 dark:border-dark-500 mt-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
-                <code className="dark:text-dark-100 min-w-0 flex-1 truncate text-xs text-gray-700" title={PASTA_STICKY}>
-                  {PASTA_STICKY}
-                </code>
-                <Button variant="flat" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={copiarCaminho}>
-                  <ClipboardDocumentIcon className="size-4" /> Copiar
-                </Button>
-              </div>
-            </li>
-            <li>
-              Selecione <b>plum.sqlite</b> e também <b>plum.sqlite-wal</b>, se existir (segure Ctrl para
-              marcar os dois). O banco é lido aqui no navegador e não é enviado para lugar nenhum.
-            </li>
-          </ol>
+      <div>
+        <p className="dark:border-primary-500/20 dark:bg-primary-500/10 border-primary-200 bg-primary-50 text-xs-plus dark:text-dark-200 mb-4 rounded-lg border px-3 py-2 text-gray-600">
+          Do app <b>Notas Autoadesivas</b> do Windows para o Repositório, como notas .md. Sem IA e sem tokens.
+        </p>
+        <ol className="dark:text-dark-200 list-decimal space-y-3 pl-5 text-sm text-gray-700">
+          <li>
+            <b>Feche o app Notas Autoadesivas</b> (assim as últimas edições ficam gravadas no banco).
+          </li>
+          <li>
+            Clique em <b>Escolher arquivos</b> e, na janela que abrir, cole este caminho na barra de endereço:
+            <div className="dark:bg-dark-800 dark:border-dark-500 mt-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+              <code className="dark:text-dark-100 min-w-0 flex-1 truncate text-xs text-gray-700" title={PASTA_STICKY}>
+                {PASTA_STICKY}
+              </code>
+              <Button variant="flat" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={copiarCaminho}>
+                <ClipboardDocumentIcon className="size-4" /> Copiar
+              </Button>
+            </div>
+          </li>
+          <li>
+            Selecione <b>plum.sqlite</b> e também <b>plum.sqlite-wal</b>, se existir (segure Ctrl para marcar os
+            dois). O banco é lido aqui no navegador e não é enviado para lugar nenhum.
+          </li>
+        </ol>
 
-          <input
-            ref={inputRef}
-            type="file"
-            multiple
-            accept=".sqlite,.sqlite-wal,.sqlite-shm"
-            className="hidden"
-            onChange={(e) => void ler(e.target.files)}
-          />
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <Button
-              color="primary"
-              className="gap-1.5 rounded-lg"
-              disabled={lendo}
-              onClick={() => inputRef.current?.click()}
-            >
-              {lendo && <Spinner color="primary" className="size-4" />}
-              {lendo ? "Lendo as notas…" : "Escolher arquivos"}
-            </Button>
-            {!memoriaVaultSupported() && (
-              <span className="text-warning text-xs-plus">
-                Este navegador não grava na pasta do Repositório. Use Chrome ou Edge.
-              </span>
-            )}
-          </div>
-          {erro && (
-            <p className="text-error mt-3 flex items-start gap-1.5 text-sm">
-              <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0" />
-              {erro}
-            </p>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept=".sqlite,.sqlite-wal,.sqlite-shm"
+          className="hidden"
+          onChange={(e) => void ler(e.target.files)}
+        />
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Button
+            color="primary"
+            className="gap-1.5 rounded-lg"
+            disabled={lendo}
+            onClick={() => inputRef.current?.click()}
+          >
+            {lendo && <Spinner color="primary" className="size-4" />}
+            {lendo ? "Lendo as notas…" : "Escolher arquivos"}
+          </Button>
+          {!memoriaVaultSupported() && (
+            <span className="text-warning text-xs-plus">
+              Este navegador não grava na pasta do Repositório. Use Chrome ou Edge.
+            </span>
           )}
         </div>
-      </>
+        {erro && (
+          <p className="text-error mt-3 flex items-start gap-1.5 text-sm">
+            <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0" />
+            {erro}
+          </p>
+        )}
+      </div>
     );
   }
 
@@ -261,51 +228,48 @@ function Conteudo({ onClose }: { onClose: () => void }) {
   if (fase === "revisar") {
     const marcadas = selecao.size;
     return (
-      <>
-        {cabecalho}
-        <div className="dark:border-dark-500 flex flex-col gap-3 border-b border-gray-200 px-4 py-3 sm:px-6">
-          {semPasta && (
-            <p className="text-error flex items-start gap-1.5 text-xs">
-              <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0" />
-              {semPasta === "sem"
-                ? "Nenhuma pasta do Repositório está conectada neste navegador. Feche esta janela, clique em “Selecionar pasta” no Repositório e importe de novo."
-                : "A pasta do Repositório está aberta só para leitura neste navegador. Use o Chrome ou o Edge e selecione a pasta de novo."}
-            </p>
-          )}
-          {semWal && (
-            <p className="text-warning flex items-start gap-1.5 text-xs">
-              <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0" />
-              Só o plum.sqlite foi escolhido. Se faltar alguma nota recente, feche o app Notas Autoadesivas e
-              escolha também o plum.sqlite-wal.
-            </p>
-          )}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <Input
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder={`Buscar em ${notas.length} notas`}
-              prefix={<MagnifyingGlassIcon className="size-4.5" />}
-              classNames={{ root: "flex-1" }}
-            />
-            <Input
-              label="Pasta no Repositório"
-              value={pasta}
-              onChange={(e) => setPasta(e.target.value)}
-              classNames={{ root: "sm:w-56" }}
-            />
-          </div>
-          <label className="dark:text-dark-200 flex items-center gap-2 text-xs text-gray-600">
-            <Checkbox checked={todosMarcados} onChange={alternarTodos} aria-label="Selecionar todas" />
-            Selecionar {busca ? "as encontradas" : "todas"} ({visiveis.length})
-          </label>
+      <div className="flex flex-col gap-3">
+        {semPasta && (
+          <p className="text-error flex items-start gap-1.5 text-xs">
+            <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0" />
+            {semPasta === "sem"
+              ? "Nenhuma pasta do Repositório está conectada neste navegador. Feche esta janela, clique em “Selecionar pasta” no Repositório e importe de novo."
+              : "A pasta do Repositório está aberta só para leitura neste navegador. Use o Chrome ou o Edge e selecione a pasta de novo."}
+          </p>
+        )}
+        {semWal && (
+          <p className="text-warning flex items-start gap-1.5 text-xs">
+            <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0" />
+            Só o plum.sqlite foi escolhido. Se faltar alguma nota recente, feche o app Notas Autoadesivas e escolha
+            também o plum.sqlite-wal.
+          </p>
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <Input
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder={`Buscar em ${notas.length} notas`}
+            prefix={<MagnifyingGlassIcon className="size-4.5" />}
+            classNames={{ root: "flex-1" }}
+          />
+          <Input
+            label="Pasta no Repositório"
+            value={pasta}
+            onChange={(e) => setPasta(e.target.value)}
+            classNames={{ root: "sm:w-56" }}
+          />
         </div>
+        <label className="dark:text-dark-200 flex items-center gap-2 text-xs text-gray-600">
+          <Checkbox checked={todosMarcados} onChange={alternarTodos} aria-label="Selecionar todas" />
+          Selecionar {busca ? "as encontradas" : "todas"} ({visiveis.length})
+        </label>
 
-        <ul className="dark:divide-dark-600 flex-1 divide-y divide-gray-100 overflow-y-auto">
+        <ul className="dark:divide-dark-600 dark:border-dark-500 max-h-[45dvh] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200">
           {visiveis.map((n) => {
             const sit = situacaoDaNota(n, indice);
             return (
               <li key={n.id}>
-                <label className="dark:hover:bg-dark-700 flex cursor-pointer items-start gap-3 px-4 py-2.5 hover:bg-gray-50 sm:px-6">
+                <label className="dark:hover:bg-dark-600 flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-gray-50">
                   <Checkbox
                     checked={selecao.has(n.id)}
                     onChange={() => alternar(n.id)}
@@ -349,7 +313,7 @@ function Conteudo({ onClose }: { onClose: () => void }) {
           )}
         </ul>
 
-        <div className="dark:border-dark-500 flex items-center justify-between gap-2 border-t border-gray-200 p-4 sm:px-6">
+        <div className="flex items-center justify-between gap-2">
           <Button variant="outlined" className="rounded-lg" onClick={() => setFase("arquivo")}>
             Voltar
           </Button>
@@ -362,7 +326,7 @@ function Conteudo({ onClose }: { onClose: () => void }) {
             Importar {marcadas} {marcadas === 1 ? "nota" : "notas"}
           </Button>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -371,9 +335,8 @@ function Conteudo({ onClose }: { onClose: () => void }) {
   const ok = itens.filter((i) => i.status === "importada" || i.status === "atualizada").length;
   const falhas = itens.filter((i) => i.status === "falha");
   return (
-    <>
-      {cabecalho}
-      <div className="dark:border-dark-500 border-b border-gray-200 px-4 py-3 sm:px-6">
+    <div className="flex flex-col gap-3">
+      <div>
         {fase === "importando" ? (
           <div className="flex items-center gap-3">
             <Spinner color="primary" className="size-4" />
@@ -383,7 +346,7 @@ function Conteudo({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <p className="dark:text-dark-100 flex items-center gap-2 text-sm text-gray-800">
-            <CheckCircleIcon className="text-success size-5" />
+            <CheckCircleIcon className="text-success size-5 shrink-0" />
             {ok} {ok === 1 ? "nota adicionada" : "notas adicionadas"} em “{pasta.trim() || PASTA_NOTAS_AUTOADESIVAS}”
             {falhas.length ? ` · ${falhas.length} com falha` : ""}.{ok ? " Já disponíveis para a IA." : ""}
           </p>
@@ -395,9 +358,9 @@ function Conteudo({ onClose }: { onClose: () => void }) {
           />
         </div>
       </div>
-      <ul className="dark:divide-dark-600 flex-1 divide-y divide-gray-100 overflow-y-auto">
+      <ul className="dark:divide-dark-600 dark:border-dark-500 max-h-[45dvh] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200">
         {itens.map((i) => (
-          <li key={i.nota.id} className="flex items-center gap-3 px-4 py-2 sm:px-6">
+          <li key={i.nota.id} className="flex items-center gap-3 px-3 py-2">
             <span className="min-w-0 flex-1">
               <span className="dark:text-dark-100 block truncate text-sm text-gray-800">{i.nota.titulo}</span>
               <span className="dark:text-dark-300 block truncate text-[11px] text-gray-500">
@@ -410,7 +373,7 @@ function Conteudo({ onClose }: { onClose: () => void }) {
           </li>
         ))}
       </ul>
-      <div className="dark:border-dark-500 flex justify-end gap-2 border-t border-gray-200 p-4 sm:px-6">
+      <div className="flex justify-end gap-2">
         {fase === "concluido" && falhas.length > 0 && (
           <Button
             variant="outlined"
@@ -423,10 +386,10 @@ function Conteudo({ onClose }: { onClose: () => void }) {
             Tentar de novo
           </Button>
         )}
-        <Button color="primary" className="rounded-lg" disabled={fase === "importando"} onClick={onClose}>
+        <Button color="primary" className="rounded-lg" disabled={fase === "importando"} onClick={concluir}>
           Concluir
         </Button>
       </div>
-    </>
+    </div>
   );
 }

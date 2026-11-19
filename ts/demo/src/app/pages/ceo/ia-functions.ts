@@ -205,7 +205,7 @@ export const UPLOAD_FUNCTIONS: AiFunction[] = [
   {
     id: "upload",
     label: "Upload",
-    desc: "Documento, áudio ou transcrição.",
+    desc: "Documento, áudio, transcrição ou Notas Autoadesivas.",
     Icon: ArrowUpTrayIcon,
     tint: "text-sky-500",
   },

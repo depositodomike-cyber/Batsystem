@@ -1,7 +1,15 @@
 // Conexões pessoais por usuário: um membro nunca vê nem altera a conta
 // (e-mail, agenda, Drive) de outro; conectores da organização seguem da empresa.
 import { ForbiddenException } from '@nestjs/common';
-import { chaveConexao, ehPessoal, permissaoParaAlterar, titularDe, visiveisPara } from './titular';
+import {
+  chaveConexao,
+  contaRefDe,
+  ehMulticonta,
+  ehPessoal,
+  permissaoParaAlterar,
+  titularDe,
+  visiveisPara,
+} from './titular';
 import { ConectoresService } from './conectores.service';
 import { OauthStateService } from './oauth-state.service';
 import { OauthProviderService } from './oauth-provider.service';
@@ -26,12 +34,32 @@ describe('titular', () => {
 
   it('a chave única inclui o titular: usuário nas pessoais, "" nas da organização', () => {
     expect(chaveConexao('e1', 'gmail', 'u1')).toEqual({
-      empresaId_connectorId_titular: { empresaId: 'e1', connectorId: 'gmail', titular: 'u1' },
+      empresaId_connectorId_titular_contaRef: { empresaId: 'e1', connectorId: 'gmail', titular: 'u1', contaRef: '' },
     });
     expect(chaveConexao('e1', 'zapier', 'u1')).toEqual({
-      empresaId_connectorId_titular: { empresaId: 'e1', connectorId: 'zapier', titular: '' },
+      empresaId_connectorId_titular_contaRef: { empresaId: 'e1', connectorId: 'zapier', titular: '', contaRef: '' },
     });
     expect(() => titularDe('gmail', null)).toThrow(/exige o usuário/);
+  });
+
+  it('multiconta: a chave leva a conta (e-mail em minúsculas) só em Gmail, Outlook e IMAP', () => {
+    expect(chaveConexao('e1', 'gmail', 'u1', ' Ana@Ex.com ')).toEqual({
+      empresaId_connectorId_titular_contaRef: {
+        empresaId: 'e1',
+        connectorId: 'gmail',
+        titular: 'u1',
+        contaRef: 'ana@ex.com',
+      },
+    });
+    expect(chaveConexao('e1', 'imap', 'u1', 'eu@proton.me').empresaId_connectorId_titular_contaRef.contaRef).toBe(
+      'eu@proton.me',
+    );
+    // Agenda e Drive continuam com uma conexão só: a conta é ignorada.
+    expect(
+      chaveConexao('e1', 'google-calendar', 'u1', 'ana@ex.com').empresaId_connectorId_titular_contaRef.contaRef,
+    ).toBe('');
+    expect(ehMulticonta('gmail') && ehMulticonta('imap') && !ehMulticonta('google-drive')).toBe(true);
+    expect(contaRefDe('zapier', 'x@y.com')).toBe('');
   });
 
   it('visibilidade: organização + as SUAS pessoais; sem usuário (MCP), só organização', () => {
@@ -57,7 +85,7 @@ describe('ConectoresService com titular', () => {
       },
     };
     const oauth = { revogarGoogle: jest.fn().mockResolvedValue(undefined) };
-    const service = new ConectoresService(prisma as never, crypto as never, oauth as never);
+    const service = new ConectoresService(prisma as never, crypto as never, oauth as never, {} as never);
     return { service, prisma, oauth };
   }
 
@@ -66,7 +94,30 @@ describe('ConectoresService com titular', () => {
     await service.list('e1', 'u1');
     expect(prisma.empresaConector.findMany).toHaveBeenCalledWith({
       where: { empresaId: 'e1', OR: [{ titular: '' }, { titular: 'u1' }] },
+      orderBy: { criadoEm: 'asc' },
     });
+  });
+
+  it('list agrupa várias contas do mesmo conector', async () => {
+    const { service, prisma } = montar();
+    const linha = (contaRef: string, teamName: string, criadoEm: string) => ({
+      id: contaRef,
+      connectorId: 'gmail',
+      contaRef,
+      teamName,
+      criadoEm: new Date(criadoEm),
+      accessTokenEncrypted: 'cif(t)',
+      credenciaisEncrypted: null,
+      credenciaisAtualizadoEm: null,
+    });
+    prisma.empresaConector.findMany.mockResolvedValue([
+      linha('a@x.com', 'a@x.com', '2026-01-01'),
+      linha('b@x.com', 'b@x.com', '2026-02-01'),
+    ]);
+    const gmail = (await service.list('e1', 'u1')).find((c) => c.id === 'gmail')!;
+    expect(gmail.connected).toBe(true);
+    expect(gmail.workspace).toBe('a@x.com');
+    expect(gmail.contas.map((c) => c.conta)).toEqual(['a@x.com', 'b@x.com']);
   });
 
   it('connect pessoal grava com o titular e o usuário', async () => {
@@ -85,18 +136,42 @@ describe('ConectoresService com titular', () => {
     expect(prisma.empresaConector.upsert.mock.calls[0][0].create).toMatchObject({ titular: '', usuarioId: null });
   });
 
+  const contaGoogle = { id: 'v1', contaRef: 'ana@x.com', teamName: 'ana@x.com', accessTokenEncrypted: 'cif(t)' };
+
   it('disconnect Google: conta e revoga só a concessão DESTE usuário', async () => {
     const { service, prisma, oauth } = montar();
+    prisma.empresaConector.findMany.mockResolvedValueOnce([contaGoogle]);
     await service.disconnect('e1', 'u1', 'gmail');
-    expect(prisma.empresaConector.count.mock.calls[0][0].where).toMatchObject({ empresaId: 'e1', titular: 'u1' });
-    expect(oauth.revogarGoogle).toHaveBeenCalledWith('e1', 'u1', 'gmail');
+    expect(prisma.empresaConector.count.mock.calls[0][0].where).toMatchObject({
+      empresaId: 'e1',
+      titular: 'u1',
+      teamName: 'ana@x.com',
+      id: { notIn: ['v1'] },
+    });
+    expect(oauth.revogarGoogle).toHaveBeenCalledWith('e1', 'u1', 'gmail', 'ana@x.com');
     expect(prisma.empresaConector.deleteMany).toHaveBeenCalledWith({
       where: { empresaId: 'e1', connectorId: 'gmail', titular: 'u1' },
     });
   });
 
-  it('disconnect Google com outro Google do mesmo usuário ativo: não revoga', async () => {
+  it('disconnect de UMA conta Gmail apaga só ela', async () => {
+    const { service, prisma } = montar();
+    prisma.empresaConector.findMany.mockResolvedValueOnce([contaGoogle]);
+    await service.disconnect('e1', 'u1', 'gmail', 'Ana@x.com');
+    expect(prisma.empresaConector.findMany.mock.calls[0][0].where).toEqual({
+      empresaId: 'e1',
+      connectorId: 'gmail',
+      titular: 'u1',
+      contaRef: 'ana@x.com',
+    });
+    expect(prisma.empresaConector.deleteMany).toHaveBeenCalledWith({
+      where: { empresaId: 'e1', connectorId: 'gmail', titular: 'u1', contaRef: 'ana@x.com' },
+    });
+  });
+
+  it('disconnect Google com outro Google da mesma conta ativo: não revoga', async () => {
     const { service, prisma, oauth } = montar();
+    prisma.empresaConector.findMany.mockResolvedValueOnce([contaGoogle]);
     prisma.empresaConector.count.mockResolvedValue(1);
     await service.disconnect('e1', 'u1', 'gmail');
     expect(oauth.revogarGoogle).not.toHaveBeenCalled();
@@ -106,7 +181,7 @@ describe('ConectoresService com titular', () => {
     const { service, prisma } = montar();
     const r = await service.get('e1', null, 'gmail');
     expect(r.connected).toBe(false);
-    expect(prisma.empresaConector.findUnique).not.toHaveBeenCalled();
+    expect(prisma.empresaConector.findMany).not.toHaveBeenCalled();
   });
 });
 
@@ -131,6 +206,7 @@ describe('OAuth: o dono viaja no state assinado', () => {
       empresaConector: {
         upsert: jest.fn().mockResolvedValue({}),
         findUnique: jest.fn(),
+        findFirst: jest.fn(),
         update: jest.fn(),
       },
     };
@@ -148,10 +224,62 @@ describe('OAuth: o dono viaja no state assinado', () => {
   it('getAccessToken lê só a conexão do usuário pedido', async () => {
     const { svc, prisma } = provedor();
     prisma.empresaConector.findUnique.mockResolvedValue(null);
-    await expect(svc.getAccessToken('e1', 'u2', 'gmail', 'email')).rejects.toThrow(
+    // Conta pedida: busca exatamente aquela conta DESTE usuário.
+    await expect(svc.getAccessToken('e1', 'u2', 'gmail', 'email', 'b@x.com')).rejects.toThrow(
       /ainda não foi autorizado na sua conta/,
     );
-    expect(prisma.empresaConector.findUnique).toHaveBeenCalledWith({ where: chaveConexao('e1', 'gmail', 'u2') });
+    expect(prisma.empresaConector.findUnique).toHaveBeenCalledWith({
+      where: chaveConexao('e1', 'gmail', 'u2', 'b@x.com'),
+    });
+    // Sem conta: a primeira conta conectada DESTE usuário.
+    prisma.empresaConector.findFirst.mockResolvedValue(null);
+    await expect(svc.getAccessToken('e1', 'u2', 'gmail', 'email')).rejects.toThrow(/ainda não foi autorizado/);
+    expect(prisma.empresaConector.findFirst.mock.calls[0][0]).toMatchObject({
+      where: { empresaId: 'e1', connectorId: 'gmail', titular: 'u2' },
+      orderBy: { criadoEm: 'asc' },
+    });
+    // Agenda: conexão única, sem conta.
+    prisma.empresaConector.findUnique.mockClear();
+    await expect(svc.getAccessToken('e1', 'u2', 'google-calendar', 'agenda')).rejects.toThrow();
+    expect(prisma.empresaConector.findUnique).toHaveBeenCalledWith({
+      where: chaveConexao('e1', 'google-calendar', 'u2'),
+    });
+  });
+
+  it('callback grava cada conta Gmail na sua linha (contaRef = e-mail)', async () => {
+    const { svc, prisma } = provedor();
+    const fetchOriginal = global.fetch;
+    global.fetch = jest.fn(async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes('/token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'at',
+            refresh_token: 'rt',
+            expires_in: 3600,
+            scope: 'openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send',
+          }),
+        );
+      }
+      return new Response(JSON.stringify({ sub: 'g1', email: 'Bia@X.com' }));
+    }) as typeof fetch;
+    try {
+      const s = state.sign('e1', 'gmail', 'verif', 'u1');
+      await expect(svc.handleCallback('code', s, 'email')).resolves.toBe('Bia@X.com');
+      const arg = prisma.empresaConector.upsert.mock.calls[0][0];
+      expect(arg.where).toEqual(chaveConexao('e1', 'gmail', 'u1', 'bia@x.com'));
+      expect(arg.create).toMatchObject({ contaRef: 'bia@x.com', teamName: 'Bia@X.com', titular: 'u1' });
+    } finally {
+      global.fetch = fetchOriginal;
+    }
+  });
+
+  it('"Adicionar outra conta" pede o seletor de contas', () => {
+    const { svc } = provedor();
+    const normal = new URL(svc.buildAuthorizeUrl('e1', 'u1', 'gmail', 'email'));
+    expect(normal.searchParams.get('prompt')).toBe('consent');
+    const nova = new URL(svc.buildAuthorizeUrl('e1', 'u1', 'gmail', 'email', undefined, { adicionarConta: true }));
+    expect(nova.searchParams.get('prompt')).toBe('consent select_account');
   });
 
   it('URL de autorização carrega o usuário no state', () => {

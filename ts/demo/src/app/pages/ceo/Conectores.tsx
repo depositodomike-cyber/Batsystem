@@ -19,6 +19,9 @@ import {
   ShieldCheckIcon,
   BoltIcon,
   ArrowPathIcon,
+  ExclamationTriangleIcon,
+  PencilSquareIcon,
+  TrashIcon,
 } from "@heroicons/react/24/outline";
 import clsx from "clsx";
 
@@ -40,9 +43,14 @@ import {
 import { useConnectorsContext } from "@/app/contexts/connectors/context";
 import {
   checkContaConectorApi,
+  ehMulticonta,
   getOauthAuthorizeUrlApi,
+  ressincronizarConectorApi,
   salvarCredenciaisConectorApi,
+  suportaRessincronizar,
   suportaTesteDeConexao,
+  type ConectorStatus,
+  type ContaConectada,
   type CredenciaisResumo,
 } from "@/services/api/conectores";
 import {
@@ -141,6 +149,12 @@ export default function Conectores({ embutido = false }: { embutido?: boolean })
   const [credenciaisPara, setCredenciaisPara] = useState<Connector | null>(
     null,
   );
+  // Conta sendo editada no formulário (IMAP com várias contas); null = nova.
+  const [credenciaisConta, setCredenciaisConta] = useState<string | null>(null);
+  const abrirCredenciais = (c: Connector, conta: string | null = null) => {
+    setCredenciaisConta(conta);
+    setCredenciaisPara(c);
+  };
 
   // Estado de conexão compartilhado (persistido) — também lido pelo modal de
   // compartilhamento do Feed.
@@ -150,7 +164,8 @@ export default function Conectores({ embutido = false }: { embutido?: boolean })
     toggleConnection,
     getWorkspace,
     getCredenciais,
-    aplicarCredenciais,
+    getContas,
+    aplicarStatus,
     sincronizar,
   } = useConnectorsContext();
 
@@ -217,31 +232,44 @@ export default function Conectores({ embutido = false }: { embutido?: boolean })
       return;
     }
     if (c.oauth && !isConnected(c.id)) {
-      getOauthAuthorizeUrlApi(c.id)
-        .then(async (url) => {
-          // Oracle Desktop: o Google recusa login em janela embutida, então o
-          // consentimento abre no navegador do sistema e volta ao app pelo
-          // protocolo oracle-desktop:// (a página recarrega com o resultado).
-          const desktop = ponteDesktop();
-          if (desktop) {
-            if (!(await desktop.abrirExterno(url))) {
-              throw new Error("Não foi possível abrir o navegador.");
-            }
-            toast(`Conclua a autorização do ${c.name} no navegador.`);
-            return;
-          }
-          window.location.href = url;
-        })
-        .catch((err) => toast.error(oauthErrMessage(err)));
+      iniciarOauth(c);
       return;
     }
     // Conectores de credencial não têm consentimento no provedor: quem autoriza
     // é o app que a empresa criou lá, então conectar é informar os dados dele.
     if (exigeCredenciais(c.id) && !isConnected(c.id)) {
-      setCredenciaisPara(c);
+      abrirCredenciais(c);
       return;
     }
     toggleConnection(c.id);
+  };
+
+  // Consentimento OAuth no provedor. `adicionarConta` pede o seletor de
+  // contas (Gmail/Outlook), para conectar uma conta além das que já estão.
+  const iniciarOauth = (c: Connector, adicionarConta = false) => {
+    getOauthAuthorizeUrlApi(c.id, { adicionarConta })
+      .then(async (url) => {
+        // Oracle Desktop: o Google recusa login em janela embutida, então o
+        // consentimento abre no navegador do sistema e volta ao app pelo
+        // protocolo oracle-desktop:// (a página recarrega com o resultado).
+        const desktop = ponteDesktop();
+        if (desktop) {
+          if (!(await desktop.abrirExterno(url))) {
+            throw new Error("Não foi possível abrir o navegador.");
+          }
+          toast(`Conclua a autorização do ${c.name} no navegador.`);
+          return;
+        }
+        window.location.href = url;
+      })
+      .catch((err) => toast.error(oauthErrMessage(err)));
+  };
+
+  // "Adicionar outra conta": OAuth com seletor de contas ou formulário novo.
+  const adicionarConta = (c: Connector) => {
+    if (isConnectorTemporarilyDisabled(c.id)) return;
+    if (c.oauth) iniciarOauth(c, true);
+    else if (exigeCredenciais(c.id)) abrirCredenciais(c);
   };
 
   // Filtro combinado: busca + status. A categoria é aplicada por seção.
@@ -547,21 +575,32 @@ export default function Conectores({ embutido = false }: { embutido?: boolean })
         connected={selected ? isConnected(selected.id) : false}
         workspace={selected ? getWorkspace(selected.id) : null}
         credenciais={selected ? getCredenciais(selected.id) : null}
+        contas={selected ? getContas(selected.id) : []}
         close={() => setSelected(null)}
         onToggle={() => selected && handleToggle(selected)}
-        onEditarCredenciais={() => selected && setCredenciaisPara(selected)}
+        onEditarCredenciais={(conta) =>
+          selected && abrirCredenciais(selected, conta ?? null)
+        }
+        onAdicionarConta={() => selected && adicionarConta(selected)}
       />
 
       <CredenciaisModal
-        key={credenciaisPara?.id ?? "nenhum"}
+        key={`${credenciaisPara?.id ?? "nenhum"}|${credenciaisConta ?? ""}`}
         connector={credenciaisPara}
+        conta={credenciaisConta}
         jaPreenchidos={
           credenciaisPara
-            ? (getCredenciais(credenciaisPara.id)?.campos ?? [])
+            ? credenciaisConta
+              ? (getContas(credenciaisPara.id).find(
+                  (c) => c.contaRef === credenciaisConta,
+                )?.credenciais?.campos ?? [])
+              : ehMulticonta(credenciaisPara.id)
+                ? []
+                : (getCredenciais(credenciaisPara.id)?.campos ?? [])
             : []
         }
         close={() => setCredenciaisPara(null)}
-        onSaved={aplicarCredenciais}
+        onSaved={aplicarStatus}
       />
     </>
   );
@@ -763,13 +802,22 @@ function ConnectorCard({
  * Confirma a autorização contra a API do provedor (o backend renova o access
  * token pelo refresh token se estiver vencido).
  */
-function TestarConexao({ conectorId }: { conectorId: string }) {
+function TestarConexao({
+  conectorId,
+  conta,
+  className,
+}: {
+  conectorId: string;
+  /** Conta a testar, nos conectores com várias; ausente = a primeira. */
+  conta?: string | null;
+  className?: string;
+}) {
   const [testando, setTestando] = useState(false);
 
   const testar = () => {
     setTestando(true);
-    checkContaConectorApi(conectorId)
-      .then((conta) => toast.success(`Conexão ativa — ${conta}.`))
+    checkContaConectorApi(conectorId, conta)
+      .then((c) => toast.success(`Conexão ativa — ${c}.`))
       .catch((err) => toast.error(oauthErrMessage(err)))
       .finally(() => setTestando(false));
   };
@@ -777,12 +825,178 @@ function TestarConexao({ conectorId }: { conectorId: string }) {
   return (
     <Button
       variant="outlined"
-      className="text-xs-plus mt-3 h-9 w-full rounded-lg"
+      className={clsx("text-xs-plus h-9 rounded-lg", className)}
       disabled={testando}
       onClick={testar}
     >
       {testando ? "Testando…" : "Testar conexão"}
     </Button>
+  );
+}
+
+/**
+ * "Ressincronizar": o servidor força a renovação do token (OAuth) ou um novo
+ * login (IMAP), confirma a conta no provedor e atualiza o rótulo. Ao concluir,
+ * o estado do conector na tela é substituído pelo que o servidor devolveu.
+ */
+function Ressincronizar({
+  conectorId,
+  conta,
+  className,
+  rotulo = "Ressincronizar",
+}: {
+  conectorId: string;
+  /** Só esta conta; ausente = todas as contas do conector. */
+  conta?: string | null;
+  className?: string;
+  rotulo?: string;
+}) {
+  const { aplicarStatus } = useConnectorsContext();
+  const [rodando, setRodando] = useState(false);
+
+  const rodar = async () => {
+    setRodando(true);
+    try {
+      const r = await ressincronizarConectorApi(conectorId, conta);
+      aplicarStatus(r);
+      const falhas = r.sincronizacao.filter((s) => !s.ok);
+      const ok = r.sincronizacao.filter((s) => s.ok);
+      for (const f of falhas) {
+        toast.error(`${f.conta ?? "Conta"}: ${f.erro ?? "falha ao ressincronizar."}`);
+      }
+      if (ok.length > 0) {
+        toast.success(
+          ok.length === 1
+            ? `Ressincronizado — ${ok[0].conta ?? "conta ativa"}.`
+            : `${ok.length} contas ressincronizadas.`,
+        );
+      } else if (falhas.length === 0) {
+        toast.success("Conector atualizado.");
+      }
+    } catch (err) {
+      toast.error(mensagemErro(err, "Não foi possível ressincronizar."));
+    } finally {
+      setRodando(false);
+    }
+  };
+
+  return (
+    <Button
+      variant="outlined"
+      className={clsx("text-xs-plus h-9 gap-1.5 rounded-lg", className)}
+      disabled={rodando}
+      onClick={rodar}
+    >
+      <ArrowPathIcon className={clsx("size-4", rodando && "animate-spin")} />
+      {rodando ? "Ressincronizando…" : rotulo}
+    </Button>
+  );
+}
+
+/**
+ * Contas de um conector multiconta (Gmail, Outlook, IMAP): cada uma com
+ * testar/ressincronizar/editar/desconectar, e "Adicionar outra conta".
+ */
+function ContasDoConector({
+  connector,
+  contas,
+  onEditar,
+  onAdicionar,
+}: {
+  connector: Connector;
+  contas: ContaConectada[];
+  onEditar: (conta: string) => void;
+  onAdicionar: () => void;
+}) {
+  const { desconectarConta } = useConnectorsContext();
+  const [saindo, setSaindo] = useState<string | null>(null);
+  const editavel = exigeCredenciais(connector.id);
+  const testavel = suportaTesteDeConexao(connector.id);
+
+  const desconectar = async (c: ContaConectada) => {
+    setSaindo(c.contaRef);
+    try {
+      await desconectarConta(connector.id, c.contaRef);
+      toast.success(`${c.conta ?? "Conta"} desconectada.`);
+    } catch (err) {
+      toast.error(mensagemErro(err, "Não foi possível desconectar a conta."));
+    } finally {
+      setSaindo(null);
+    }
+  };
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="dark:text-dark-200 text-xs font-semibold tracking-wider text-gray-500 uppercase">
+          Contas conectadas
+        </p>
+        {contas.length > 1 && (
+          <Ressincronizar
+            conectorId={connector.id}
+            rotulo="Ressincronizar todas"
+            className="h-7 px-2 text-xs"
+          />
+        )}
+      </div>
+      <ul className="mt-2 space-y-2">
+        {contas.map((c) => (
+          <li
+            key={c.contaRef || "padrao"}
+            className="dark:border-dark-600 dark:bg-dark-800 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5"
+          >
+            <div className="flex items-center gap-2">
+              <BoltIcon className="size-4 shrink-0 text-emerald-500" />
+              <p className="dark:text-dark-100 min-w-0 flex-1 truncate text-sm text-gray-700">
+                {c.conta ?? (c.contaRef || "Conta autorizada")}
+              </p>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {testavel && (
+                <TestarConexao
+                  conectorId={connector.id}
+                  conta={c.contaRef || null}
+                  className="h-7 px-2 text-xs"
+                />
+              )}
+              <Ressincronizar
+                conectorId={connector.id}
+                conta={c.contaRef || null}
+                className="h-7 px-2 text-xs"
+              />
+              {editavel && c.contaRef && (
+                <Button
+                  variant="outlined"
+                  className="h-7 gap-1 rounded-lg px-2 text-xs"
+                  onClick={() => onEditar(c.contaRef)}
+                >
+                  <PencilSquareIcon className="size-3.5" />
+                  Editar
+                </Button>
+              )}
+              <Button
+                variant="outlined"
+                color="error"
+                className="h-7 gap-1 rounded-lg px-2 text-xs"
+                disabled={saindo === c.contaRef}
+                onClick={() => desconectar(c)}
+              >
+                <TrashIcon className="size-3.5" />
+                {saindo === c.contaRef ? "Desconectando…" : "Desconectar"}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Button
+        variant="outlined"
+        className="text-xs-plus mt-3 h-9 w-full gap-1.5 rounded-lg"
+        onClick={onAdicionar}
+      >
+        <PlusIcon className="size-4" />
+        Adicionar outra conta
+      </Button>
+    </div>
   );
 }
 
@@ -793,20 +1007,28 @@ function ConnectorDrawer({
   connected,
   workspace,
   credenciais,
+  contas,
   close,
   onToggle,
   onEditarCredenciais,
+  onAdicionarConta,
 }: {
   connector: Connector | null;
   connected: boolean;
   workspace: string | null;
   /** Campos de credencial preenchidos no servidor (nomes, nunca valores). */
   credenciais: CredenciaisResumo | null;
+  /** Contas conectadas (várias em Gmail, Outlook e IMAP). */
+  contas: ContaConectada[];
   close: () => void;
   onToggle: () => void;
-  onEditarCredenciais: () => void;
+  /** Abre o formulário de credenciais (`conta`: a conta a editar). */
+  onEditarCredenciais: (conta?: string) => void;
+  onAdicionarConta: () => void;
 }) {
   const category = connector ? categoryById[connector.category] : undefined;
+  const multiconta = connector ? ehMulticonta(connector.id) : false;
+  const aviso = connector ? credenciaisDoConector(connector.id)?.aviso : undefined;
 
   return (
     <Transition show={!!connector}>
@@ -889,7 +1111,14 @@ function ConnectorDrawer({
                   )}
                 </div>
 
-                {connected && (
+                {aviso && (
+                  <div className="dark:border-warning/30 dark:bg-warning/10 mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
+                    <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                    <p className="dark:text-dark-100 text-xs-plus text-gray-700">{aviso}</p>
+                  </div>
+                )}
+
+                {connected && !multiconta && (
                   <div className="dark:border-dark-600 dark:bg-dark-800 mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 dark:border-emerald-500/20">
                     <BoltIcon className="size-4 shrink-0 text-emerald-500" />
                     <p className="text-xs-plus text-emerald-700 dark:text-emerald-400">
@@ -900,8 +1129,39 @@ function ConnectorDrawer({
                   </div>
                 )}
 
-                {connected && suportaTesteDeConexao(connector.id) && (
-                  <TestarConexao conectorId={connector.id} />
+                {connected &&
+                  !multiconta &&
+                  (suportaTesteDeConexao(connector.id) ||
+                    suportaRessincronizar(connector.id)) && (
+                    <div className="mt-3 flex gap-2">
+                      {suportaTesteDeConexao(connector.id) && (
+                        <TestarConexao conectorId={connector.id} className="flex-1" />
+                      )}
+                      {suportaRessincronizar(connector.id) && (
+                        <Ressincronizar conectorId={connector.id} className="flex-1" />
+                      )}
+                    </div>
+                  )}
+
+                {connected && multiconta && (
+                  <ContasDoConector
+                    connector={connector}
+                    contas={
+                      contas.length > 0
+                        ? contas
+                        : [
+                            {
+                              contaRef: "",
+                              conta: workspace,
+                              connectedAt: "",
+                              hasCredentials: true,
+                              credenciais,
+                            },
+                          ]
+                    }
+                    onEditar={(conta) => onEditarCredenciais(conta)}
+                    onAdicionar={onAdicionarConta}
+                  />
                 )}
 
                 {connected && connector.id === "google-drive" && (
@@ -912,7 +1172,7 @@ function ConnectorDrawer({
 
                 {/* Quais credenciais estão guardadas. Os valores não voltam do
                     servidor, então listamos só os rótulos dos campos. */}
-                {connected && exigeCredenciais(connector.id) && (
+                {connected && !multiconta && exigeCredenciais(connector.id) && (
                   <div className="dark:border-dark-600 dark:bg-dark-800 mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-3">
                     <p className="dark:text-dark-200 text-xs font-semibold tracking-wider text-gray-500 uppercase">
                       Credenciais
@@ -937,7 +1197,7 @@ function ConnectorDrawer({
                     <Button
                       variant="outlined"
                       className="text-xs-plus mt-3 h-9 w-full rounded-lg"
-                      onClick={onEditarCredenciais}
+                      onClick={() => onEditarCredenciais()}
                     >
                       Atualizar credenciais
                     </Button>
@@ -973,7 +1233,11 @@ function ConnectorDrawer({
                   onClick={onToggle}
                 >
                   {connected ? (
-                    "Desconectar"
+                    multiconta && contas.length > 1 ? (
+                      "Desconectar todas as contas"
+                    ) : (
+                      "Desconectar"
+                    )
                   ) : (
                     <>
                       <PlusIcon className="size-4.5" />
@@ -1004,27 +1268,51 @@ function ConnectorDrawer({
  */
 function CredenciaisModal({
   connector,
+  conta,
   jaPreenchidos,
   close,
   onSaved,
 }: {
   connector: Connector | null;
+  /** Conta sendo editada (IMAP com várias contas); null = conta nova. */
+  conta: string | null;
   /** Ids dos campos já guardados no servidor (para rotular a atualização). */
   jaPreenchidos: string[];
   close: () => void;
-  onSaved: (id: string, resumo: CredenciaisResumo | null) => void;
+  onSaved: (status: ConectorStatus) => void;
 }) {
   const spec = connector ? credenciaisDoConector(connector.id) : undefined;
-  // Nasce vazio a cada montagem: o formulário nunca é pré-carregado com os
-  // valores atuais porque o servidor não os devolve — por design. Quem troca a
-  // instância é a `key` no call site, o que dispensa efeito de reset.
-  const [valores, setValores] = useState<Record<string, string>>({});
+  // Nasce só com os valores padrão a cada montagem: o formulário nunca é
+  // pré-carregado com os valores atuais porque o servidor não os devolve — por
+  // design. Quem troca a instância é a `key` no call site, o que dispensa
+  // efeito de reset. Editando uma conta, o usuário já vem preenchido.
+  const [valores, setValores] = useState<Record<string, string>>(() => {
+    const iniciais: Record<string, string> = {};
+    for (const c of spec?.campos ?? []) {
+      if (c.padrao !== undefined) iniciais[c.id] = c.padrao;
+    }
+    if (conta && spec?.campos.some((c) => c.id === "usuario")) {
+      iniciais.usuario = conta;
+    }
+    return iniciais;
+  });
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   if (!connector || !spec) return null;
 
-  const atualizando = jaPreenchidos.length > 0;
+  const atualizando = jaPreenchidos.length > 0 || !!conta;
+
+  const mudar = (campoId: string, valor: string) => {
+    setValores((prev) => {
+      const next = { ...prev, [campoId]: valor };
+      // Trocar o preset preenche os campos dele (Proton Bridge → 127.0.0.1…).
+      if (spec.presetCampo === campoId && spec.presets?.[valor]) {
+        Object.assign(next, spec.presets[valor]);
+      }
+      return next;
+    });
+  };
 
   const salvar = async () => {
     setErro(null);
@@ -1053,6 +1341,17 @@ function CredenciaisModal({
       return;
     }
 
+    const numeroInvalido = spec.campos.find((c) => {
+      const v = (valores[c.id] ?? "").trim();
+      if (c.tipo !== "numero" || !v) return false;
+      const n = Number(v);
+      return !Number.isInteger(n) || n < 1 || n > 65535;
+    });
+    if (numeroInvalido) {
+      setErro(`${numeroInvalido.label}: informe um número entre 1 e 65535.`);
+      return;
+    }
+
     const campos: Record<string, string> = {};
     for (const c of spec.campos) {
       const v = (valores[c.id] ?? "").trim();
@@ -1061,8 +1360,8 @@ function CredenciaisModal({
 
     setSalvando(true);
     try {
-      const status = await salvarCredenciaisConectorApi(connector.id, campos);
-      onSaved(connector.id, status.credenciais);
+      const status = await salvarCredenciaisConectorApi(connector.id, campos, conta);
+      onSaved(status);
       toast.success(
         atualizando
           ? `Credenciais do ${connector.name} atualizadas.`
@@ -1121,32 +1420,66 @@ function CredenciaisModal({
               </div>
             </div>
 
+            {spec.aviso && (
+              <div className="dark:border-warning/30 dark:bg-warning/10 mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
+                <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                <p className="dark:text-dark-100 text-xs-plus text-gray-700">{spec.aviso}</p>
+              </div>
+            )}
+
             <div className="mt-5 space-y-4">
               {spec.campos.map((campo) => (
                 <label key={campo.id} className="block text-sm">
-                  <span className="dark:text-dark-200 mb-1 flex items-center gap-1.5 font-medium text-gray-600">
-                    {campo.label}
-                    {!campo.obrigatorio && (
-                      <span className="dark:text-dark-300 text-tiny font-normal text-gray-400">
-                        (opcional)
-                      </span>
-                    )}
-                  </span>
-                  <input
-                    type={campo.tipo === "senha" ? "password" : "text"}
-                    inputMode={campo.tipo === "url" ? "url" : undefined}
-                    value={valores[campo.id] ?? ""}
-                    onChange={(e) =>
-                      setValores((prev) => ({
-                        ...prev,
-                        [campo.id]: e.target.value,
-                      }))
-                    }
-                    placeholder={campo.placeholder}
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="form-input dark:border-dark-450 dark:bg-dark-700 dark:text-dark-100 focus:border-primary-500 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
+                  {campo.tipo === "booleano" ? (
+                    <span className="dark:text-dark-200 flex items-center gap-2 font-medium text-gray-600">
+                      <input
+                        type="checkbox"
+                        checked={(valores[campo.id] ?? "") === "sim"}
+                        onChange={(e) => mudar(campo.id, e.target.checked ? "sim" : "")}
+                        className="form-checkbox dark:border-dark-450 size-4 rounded border-gray-300"
+                      />
+                      {campo.label}
+                    </span>
+                  ) : (
+                    <span className="dark:text-dark-200 mb-1 flex items-center gap-1.5 font-medium text-gray-600">
+                      {campo.label}
+                      {!campo.obrigatorio && campo.tipo !== "opcoes" && (
+                        <span className="dark:text-dark-300 text-tiny font-normal text-gray-400">
+                          (opcional)
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {campo.tipo === "opcoes" ? (
+                    <select
+                      value={valores[campo.id] ?? ""}
+                      onChange={(e) => mudar(campo.id, e.target.value)}
+                      className="form-select dark:border-dark-450 dark:bg-dark-700 dark:text-dark-100 focus:border-primary-500 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                    >
+                      {(campo.opcoes ?? []).map((o) => (
+                        <option key={o.valor} value={o.valor}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : campo.tipo === "booleano" ? null : (
+                    <input
+                      type={campo.tipo === "senha" ? "password" : "text"}
+                      inputMode={
+                        campo.tipo === "url"
+                          ? "url"
+                          : campo.tipo === "numero"
+                            ? "numeric"
+                            : undefined
+                      }
+                      value={valores[campo.id] ?? ""}
+                      onChange={(e) => mudar(campo.id, e.target.value)}
+                      placeholder={campo.placeholder}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="form-input dark:border-dark-450 dark:bg-dark-700 dark:text-dark-100 focus:border-primary-500 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                    />
+                  )}
                   {campo.ajuda && (
                     <span className="dark:text-dark-300 text-tiny mt-1 block text-gray-400">
                       {campo.ajuda}

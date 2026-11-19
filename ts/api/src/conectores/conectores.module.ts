@@ -13,6 +13,7 @@ import { DriveController } from './drive.controller';
 import { DriveApiService } from './drive-api.service';
 import { OauthProviderService } from './oauth-provider.service';
 import { OauthStateService } from './oauth-state.service';
+import { ImapMailService } from './imap-mail.service';
 import { CryptoService } from '@/ai/crypto';
 import { AcessoModule } from '@/acesso/acesso.module';
 import { AcessoConectores } from './acesso-conectores';
@@ -33,6 +34,7 @@ import { AcessoConectores } from './acesso-conectores';
     SlackApiService,
     OauthProviderService,
     EmailApiService,
+    ImapMailService,
     AgendaApiService,
     DriveApiService,
     OauthStateService,
@@ -45,6 +47,7 @@ import { AcessoConectores } from './acesso-conectores';
     SlackApiService,
     OauthProviderService,
     EmailApiService,
+    ImapMailService,
     AgendaApiService,
     DriveApiService,
   ],

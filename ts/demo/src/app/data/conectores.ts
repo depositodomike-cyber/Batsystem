@@ -70,6 +70,7 @@ const connectorCatalog: Connector[] = [
 
   // E-mail — conectam de verdade via OAuth (backend: src/conectores).
   { id: "gmail", rank: 54, name: "Gmail", category: "email", objective: "E-mail corporativo (Google)", permissions: ["Ler e-mails", "Enviar e responder e-mails pelo Assistente (sempre com sua aprovação)", "Salvar e-mails no Repositório", "Acessar a conta autorizada"], brand: "#ea4335", initials: "M", oauth: true, isNew: true },
+  { id: "imap", rank: 57, name: "IMAP / Proton Mail", category: "email", objective: "Qualquer caixa IMAP/SMTP, inclusive Proton Mail Bridge", permissions: ["Ler e-mails da caixa de entrada", "Enviar e-mails pelo SMTP da conta", "Salvar e-mails no Repositório"], brand: "#6d4aff", initials: "@", isNew: true },
   { id: "outlook", rank: 55, name: "Outlook", category: "email", objective: "E-mail corporativo (Microsoft 365)", permissions: ["Ler e-mails", "Enviar e responder e-mails pelo Assistente (sempre com sua aprovação)", "Salvar e-mails no Repositório", "Acessar a conta autorizada"], brand: "#0072c6", initials: "O", oauth: true, isNew: true },
 
   // Agenda — OAuth real (backend: src/conectores/agenda.controller.ts).
@@ -155,6 +156,8 @@ const connectorCatalog: Connector[] = [
 
 export const VISIBLE_CONNECTOR_IDS: string[] = [
   "gmail",
+  // Caixas IMAP (Proton Mail Bridge e afins): formulário de credenciais.
+  "imap",
   "slack",
   "google-calendar",
   // Conectam por formulário de credenciais (ver conector-credenciais.ts):

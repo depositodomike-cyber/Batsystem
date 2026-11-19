@@ -6,6 +6,8 @@ import {
   connectConectorApi,
   disconnectConectorApi,
   fetchConectoresApi,
+  type ConectorStatus,
+  type ContaConectada,
   type CredenciaisResumo,
 } from "@/services/api/conectores";
 import { chaveConta, lerComMigracao } from "@/utils/escopoConta";
@@ -54,6 +56,9 @@ export function ConnectorsProvider({ children }: { children: ReactNode }) {
   const [credenciais, setCredenciais] = useState<
     Record<string, CredenciaisResumo>
   >({});
+  // id → contas conectadas (Gmail, Outlook e IMAP podem ter várias). Também
+  // só vem do servidor.
+  const [contas, setContas] = useState<Record<string, ContaConectada[]>>({});
 
   // Sincroniza com o servidor após autenticar; servidor ganha do cache. E de
   // novo sempre que a janela volta ao foco: a autorização OAuth acontece no
@@ -77,7 +82,58 @@ export function ConnectorsProvider({ children }: { children: ReactNode }) {
           .map((c) => [c.id, c.credenciais as CredenciaisResumo]),
       ),
     );
+    setContas(
+      Object.fromEntries(
+        items
+          .filter((c) => c.contas && c.contas.length > 0)
+          .map((c) => [c.id, c.contas as ContaConectada[]]),
+      ),
+    );
   }, []);
+
+  // Estado de UM conector devolvido pelo servidor (salvar credenciais,
+  // ressincronizar) — aplicado sem novo GET.
+  const aplicarStatus = useCallback((status: ConectorStatus) => {
+    const { id } = status;
+    setConnectedIds((prev) => {
+      if (prev.has(id) === status.connected) return prev;
+      const next = new Set(prev);
+      if (status.connected) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    setWorkspaces((prev) => {
+      const next = { ...prev };
+      if (status.workspace) next[id] = status.workspace;
+      else delete next[id];
+      return next;
+    });
+    setCredenciais((prev) => {
+      const next = { ...prev };
+      if (status.credenciais) next[id] = status.credenciais;
+      else delete next[id];
+      return next;
+    });
+    setContas((prev) => {
+      const next = { ...prev };
+      if (status.contas?.length) next[id] = status.contas;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+
+  const desconectarConta = useCallback(
+    async (id: string, conta: string) => {
+      await disconnectConectorApi(id, conta);
+      await sincronizar();
+    },
+    [sincronizar],
+  );
+
+  const getContas = useCallback(
+    (id: string) => contas[id] ?? [],
+    [contas],
+  );
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -142,6 +198,12 @@ export function ConnectorsProvider({ children }: { children: ReactNode }) {
           return next;
         });
         setCredenciais((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setContas((prev) => {
           if (!(id in prev)) return prev;
           const next = { ...prev };
           delete next[id];
@@ -228,8 +290,14 @@ export function ConnectorsProvider({ children }: { children: ReactNode }) {
       aplicarCredenciais,
       refletirConexao,
       sincronizar,
+      getContas,
+      aplicarStatus,
+      desconectarConta,
     }),
     [
+      getContas,
+      aplicarStatus,
+      desconectarConta,
       connectedIds,
       isConnected,
       connect,

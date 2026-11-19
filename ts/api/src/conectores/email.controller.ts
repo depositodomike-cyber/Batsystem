@@ -46,6 +46,8 @@ export class EmailController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('provedor') provedor: string,
     @Query('origem') origem?: string,
+    /** "1" = adicionar OUTRA conta: força o seletor de contas do provedor. */
+    @Query('adicionar') adicionar?: string,
   ): Promise<{ url: string }> {
     await this.acesso.exigirPodeAlterar(user, provedor);
     return {
@@ -55,6 +57,7 @@ export class EmailController {
         provedor,
         'email',
         origemOauth(origem),
+        { adicionarConta: adicionar === '1' || adicionar === 'true' },
       ),
     };
   }
@@ -64,6 +67,7 @@ export class EmailController {
   async account(
     @CurrentUser() user: AuthenticatedUser,
     @Param('provedor') provedor: string,
+    @Query('conta') conta?: string,
   ): Promise<{ conta: string }> {
     return {
       conta: await this.emailOauth.checkAccount(
@@ -71,27 +75,37 @@ export class EmailController {
         user.id,
         provedor,
         'email',
+        conta || null,
       ),
     };
   }
 
-  /** Caixa de entrada da conta autorizada (padrão: 25 mensagens, máx. 50). */
+  /**
+   * Uma página da caixa de entrada (padrão: 25 mensagens, máx. 50).
+   * `conta`: qual conta do provedor (ausente = a primeira); `cursor`: o
+   * `proximaPagina` da página anterior, para ver e-mails mais antigos.
+   */
   @Get('mensagens')
   @UseGuards(JwtAuthGuard)
   async messages(
     @CurrentUser() user: AuthenticatedUser,
     @Param('provedor') provedor: string,
     @Query('limite') limite?: string,
-  ): Promise<{ conta: string | null; emails: EmailItem[] }> {
-    const emails = await this.emailApi.listInbox(
-      user.empresaId,
-      user.id,
-      provedor,
-      Number(limite) || undefined,
-    );
+    @Query('cursor') cursor?: string,
+    @Query('conta') conta?: string,
+  ): Promise<{ conta: string | null; emails: EmailItem[]; proximaPagina: string | null }> {
+    const pagina = await this.emailApi.listInboxPagina(user.empresaId, user.id, provedor, {
+      limite: Number(limite) || undefined,
+      cursor: cursor || null,
+      conta: conta || null,
+    });
     return {
-      conta: await this.contaSilenciosa(user.empresaId, user.id, provedor),
-      emails,
+      conta:
+        provedor === 'imap'
+          ? conta || null
+          : await this.contaSilenciosa(user.empresaId, user.id, provedor, conta || null),
+      emails: pagina.emails,
+      proximaPagina: pagina.proximaPagina,
     };
   }
 
@@ -100,11 +114,12 @@ export class EmailController {
     empresaId: string,
     usuarioId: string,
     provedor: string,
+    conta: string | null,
   ): Promise<string | null> {
     try {
-      return await this.emailOauth.checkAccount(empresaId, usuarioId, provedor, 'email');
+      return await this.emailOauth.checkAccount(empresaId, usuarioId, provedor, 'email', conta);
     } catch {
-      return null;
+      return conta;
     }
   }
 

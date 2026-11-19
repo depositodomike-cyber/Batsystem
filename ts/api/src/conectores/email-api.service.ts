@@ -1,34 +1,27 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { OauthProviderService } from './oauth-provider.service';
 import { getProviderJson } from './provider-fetch';
+import { ImapMailService } from './imap-mail.service';
+import {
+  htmlParaTexto,
+  limiteEmails,
+  parseRemetente,
+  type EmailItem,
+  type PaginaEmails,
+} from './email-formato';
 
-/**
- * Um e-mail da caixa de entrada, já normalizado. É exatamente o contrato que
- * a página /<produto>/email consome (ts/demo/src/app/data/emails.ts) — Gmail e
- * Outlook são traduzidos para cá, então a UI não sabe de qual provedor veio.
- */
-export interface EmailItem {
-  id: string;
-  remetenteNome: string;
-  remetenteEmail: string;
-  para: string;
-  assunto: string;
-  /** ISO 8601. */
-  data: string;
-  /** Corpo em texto puro. */
-  corpo: string;
-  anexos?: { nome: string; tamanho: number }[];
-  /** Marcadores do provedor (labels do Gmail, categorias do Outlook). */
-  marcadores?: string[];
-  /** Ainda não lido na caixa do provedor. */
-  naoLido?: boolean;
-}
+// Reexportados: briefing, orquestrador e o controller importam daqui.
+export type { EmailItem, PaginaEmails } from './email-formato';
 
-/** Teto de mensagens por requisição — o Gmail cobra um GET por mensagem. */
-const LIMITE_MAX = 50;
-const LIMITE_PADRAO = 25;
 /** Requisições simultâneas ao provedor (evita 429 do Gmail). */
 const CONCORRENCIA = 8;
+
+/**
+ * Prefixo aceito como cursor do Outlook. O cursor é o `@odata.nextLink` que
+ * o próprio Graph devolveu; como ele volta pelo navegador, só seguimos links
+ * desta mesma rota — o token do usuário nunca vai para outro host.
+ */
+const OUTLOOK_INBOX = 'https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages';
 
 /**
  * Labels de sistema do Gmail que não interessam como "marcador" na UI —
@@ -53,39 +46,6 @@ const GMAIL_CATEGORIAS: Record<string, string> = {
   CATEGORY_UPDATES: 'Atualizações',
   CATEGORY_FORUMS: 'Fóruns',
 };
-
-// ---------- helpers de parsing ----------
-
-/** "Camila Ferraz <camila@x.com>" → nome e e-mail separados. */
-function parseRemetente(raw: string): { nome: string; email: string } {
-  const valor = (raw ?? '').trim();
-  const match = /^(.*?)\s*<([^>]+)>$/.exec(valor);
-  if (match) {
-    const nome = match[1].replace(/^"|"$/g, '').trim();
-    const email = match[2].trim();
-    return { nome: nome || email, email };
-  }
-  return { nome: valor, email: valor };
-}
-
-/** HTML → texto legível (o corpo da UI é texto puro com quebras de linha). */
-function htmlParaTexto(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
 
 /** Roda `tarefas` em lotes para não estourar o rate limit do provedor. */
 async function emLotes<T, R>(
@@ -131,48 +91,97 @@ interface GraphMessage {
   body?: { contentType?: string; content?: string };
 }
 
+/** Opções de uma página da caixa de entrada. */
+export interface OpcoesCaixa {
+  /** Padrão 25, máximo 50. */
+  limite?: number;
+  /** `proximaPagina` da página anterior; ausente = mais recentes. */
+  cursor?: string | null;
+  /** Qual conta (e-mail) do conector; ausente = a primeira conectada. */
+  conta?: string | null;
+}
+
 /**
- * Leitura da caixa de entrada real do tenant, usando o token OAuth já
- * guardado pelo OauthProviderService (que renova sozinho quando expira).
+ * Leitura da caixa de entrada real do usuário: Gmail e Outlook com o token
+ * OAuth guardado pelo OauthProviderService (que renova sozinho quando
+ * expira); IMAP (inclusive Proton Mail Bridge) pelo ImapMailService.
  *
  * Gmail exige um GET por mensagem (a listagem devolve só ids), então a
- * listagem é paginada em lotes; o Graph devolve tudo numa requisição só.
+ * listagem é feita em lotes; o Graph devolve tudo numa requisição só.
  */
 @Injectable()
 export class EmailApiService {
   private readonly logger = new Logger(EmailApiService.name);
 
-  constructor(private readonly oauth: OauthProviderService) {}
+  constructor(
+    private readonly oauth: OauthProviderService,
+    private readonly imap: ImapMailService,
+  ) {}
 
-  /** Últimos e-mails da caixa de entrada, do mais recente para o mais antigo. */
+  /**
+   * Últimos e-mails da caixa de entrada (primeira conta do provedor), do mais
+   * recente para o mais antigo. Atalho para briefing e orquestrador, que não
+   * paginam.
+   */
   async listInbox(
     empresaId: string,
     /** Dono da conexão: a caixa é pessoal. */
     usuarioId: string,
     provedor: string,
-    limite = LIMITE_PADRAO,
+    limite?: number,
   ): Promise<EmailItem[]> {
-    const max = Math.min(
-      Math.max(1, Math.trunc(limite) || LIMITE_PADRAO),
-      LIMITE_MAX,
+    const pagina = await this.listInboxPagina(empresaId, usuarioId, provedor, { limite });
+    return pagina.emails;
+  }
+
+  /** Uma página da caixa de entrada; `proximaPagina` leva aos mais antigos. */
+  async listInboxPagina(
+    empresaId: string,
+    usuarioId: string,
+    provedor: string,
+    opcoes: OpcoesCaixa = {},
+  ): Promise<PaginaEmails> {
+    const max = limiteEmails(opcoes.limite);
+    const cursor = opcoes.cursor?.trim() || null;
+    if (provedor === 'imap') {
+      return this.imap.listar(empresaId, usuarioId, opcoes.conta ?? null, {
+        limite: max,
+        cursor,
+      });
+    }
+    const token = await this.oauth.getAccessToken(
+      empresaId,
+      usuarioId,
+      provedor,
+      'email',
+      opcoes.conta ?? null,
     );
-    const token = await this.oauth.getAccessToken(empresaId, usuarioId, provedor, 'email');
-    if (provedor === 'gmail') return this.listGmail(token, max);
-    if (provedor === 'outlook') return this.listOutlook(token, max);
+    if (provedor === 'gmail') return this.listGmail(token, max, cursor);
+    if (provedor === 'outlook') return this.listOutlook(token, max, cursor);
     // Provedor desconhecido já falha em getAccessToken; guarda de tipo.
     throw new BadRequestException(`Provedor "${provedor}" não lê e-mails.`);
   }
 
   // ---------- Gmail ----------
 
-  private async listGmail(token: string, max: number): Promise<EmailItem[]> {
-    const lista = await this.getJson<{ messages?: { id: string }[] }>(
+  private async listGmail(
+    token: string,
+    max: number,
+    cursor: string | null,
+  ): Promise<PaginaEmails> {
+    const params = new URLSearchParams({ maxResults: String(max), labelIds: 'INBOX' });
+    if (cursor) params.set('pageToken', cursor);
+    const lista = await this.getJson<{
+      messages?: { id: string }[];
+      nextPageToken?: string;
+    }>(
       'Gmail',
-      `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${max}&labelIds=INBOX`,
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params.toString()}`,
       token,
     );
+    const proximaPagina = lista.nextPageToken ?? null;
     const ids = (lista.messages ?? []).map((m) => m.id);
-    if (ids.length === 0) return [];
+    if (ids.length === 0) return { emails: [], proximaPagina };
 
     const labels = await this.gmailLabels(token);
     const mensagens = await emLotes(ids, CONCORRENCIA, (id) =>
@@ -189,10 +198,11 @@ export class EmailApiService {
       }),
     );
 
-    return mensagens
+    const emails = mensagens
       .filter((m): m is GmailMessage => m !== null)
       .map((m) => this.mapGmail(m, labels))
       .sort((a, b) => b.data.localeCompare(a.data));
+    return { emails, proximaPagina };
   }
 
   /** id → nome legível das labels da conta (o Gmail só devolve os ids). */
@@ -275,17 +285,28 @@ export class EmailApiService {
 
   // ---------- Outlook (Microsoft Graph) ----------
 
-  private async listOutlook(token: string, max: number): Promise<EmailItem[]> {
+  private async listOutlook(
+    token: string,
+    max: number,
+    cursor: string | null,
+  ): Promise<PaginaEmails> {
+    if (cursor && !cursor.startsWith(`${OUTLOOK_INBOX}?`)) {
+      throw new BadRequestException('Página inválida da caixa do Outlook.');
+    }
     const url =
-      'https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages' +
-      `?$top=${max}&$orderby=receivedDateTime desc` +
-      '&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,body,hasAttachments,categories,isRead';
-    const data = await this.getJson<{ value?: GraphMessage[] }>(
-      'Outlook',
-      url,
-      token,
-    );
+      cursor ??
+      `${OUTLOOK_INBOX}?$top=${max}&$orderby=receivedDateTime desc` +
+        '&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,body,hasAttachments,categories,isRead';
+    const data = await this.getJson<{
+      value?: GraphMessage[];
+      '@odata.nextLink'?: string;
+    }>('Outlook', url, token);
     const mensagens = data.value ?? [];
+    const proximo = data['@odata.nextLink'];
+    // O Graph devolve o link absoluto; qualquer coisa fora da rota da caixa
+    // é descartada (não viraria cursor aceito de qualquer forma).
+    const proximaPagina =
+      proximo && proximo.startsWith(`${OUTLOOK_INBOX}?`) ? proximo : null;
 
     // Só quem tem anexo paga a requisição extra (o Graph não traz na lista).
     const anexosPorId = new Map<string, { nome: string; tamanho: number }[]>();
@@ -312,7 +333,10 @@ export class EmailApiService {
       }
     });
 
-    return mensagens.map((m) => this.mapOutlook(m, anexosPorId.get(m.id)));
+    return {
+      emails: mensagens.map((m) => this.mapOutlook(m, anexosPorId.get(m.id))),
+      proximaPagina,
+    };
   }
 
   private mapOutlook(

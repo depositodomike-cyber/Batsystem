@@ -1412,11 +1412,16 @@ model EmpresaConector {
   /// porque, no Postgres, NULL não colide com NULL num índice único — sem ela
   /// a organização poderia ter duas linhas do mesmo conector.
   titular   String  @default("")
+  /// Qual conta do provedor, quando a pessoa conecta VÁRIAS do mesmo conector
+  /// (duas caixas Gmail, três contas IMAP). E-mail da conta, em minúsculas,
+  /// nos conectores de e-mail; "" nos demais (uma conexão só, como antes —
+  /// Agenda e Drive continuam com a primeira conta Google).
+  contaRef  String  @default("")
 
   empresa Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
 
-  @@unique([empresaId, connectorId, titular])
+  @@unique([empresaId, connectorId, titular, contaRef])
   @@index([empresaId])
   @@index([usuarioId])
   @@map("empresa_conectores")

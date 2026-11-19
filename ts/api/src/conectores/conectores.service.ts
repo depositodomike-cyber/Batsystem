@@ -14,7 +14,45 @@ import {
 } from './catalog';
 import { camposDoConector, exigeCredenciais } from './credenciais-spec';
 import { OauthProviderService } from './oauth-provider.service';
-import { chaveConexao, ehPessoal, titularDe, visiveisPara } from './titular';
+import { CONECTOR_IMAP, configDeCampos, ImapMailService } from './imap-mail.service';
+import {
+  chaveConexao,
+  contaRefDe,
+  ehMulticonta,
+  ehPessoal,
+  titularDe,
+  visiveisPara,
+} from './titular';
+
+/** Linha de empresa_conectores, só com o que o resumo precisa. */
+interface Vinculo {
+  id: string;
+  connectorId: string;
+  contaRef: string;
+  criadoEm: Date;
+  teamName: string | null;
+  accessTokenEncrypted: string | null;
+  credenciaisEncrypted: string | null;
+  credenciaisAtualizadoEm: Date | null;
+}
+
+/** Uma conta conectada (Gmail e IMAP podem ter várias). */
+export interface ContaConectada {
+  /** Identificador da conta no conector (e-mail em minúsculas; "" se única). */
+  contaRef: string;
+  /** Rótulo exibido (e-mail/usuário autorizado). */
+  conta: string | null;
+  connectedAt: Date;
+  hasCredentials: boolean;
+  credenciais: CredenciaisResumo | null;
+}
+
+/** Resultado de ressincronizar uma conta. */
+export interface ResultadoSincronizacao {
+  conta: string | null;
+  ok: boolean;
+  erro?: string;
+}
 
 /**
  * Teto por campo. Nenhuma credencial de provedor chega perto disso — o maior
@@ -43,6 +81,12 @@ export interface ConnectorWithStatus extends Connector {
    * ainda não recebeu credenciais.
    */
   credenciais: CredenciaisResumo | null;
+  /**
+   * Todas as contas conectadas, da mais antiga para a mais nova. Nos
+   * conectores de conta única tem no máximo um item; `workspace` e
+   * `credenciais` acima espelham a primeira.
+   */
+  contas: ContaConectada[];
 }
 
 /**
@@ -56,6 +100,7 @@ export class ConectoresService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly oauth: OauthProviderService,
+    private readonly imap: ImapMailService,
   ) {}
 
   categories(): ConnectorCategory[] {
@@ -72,19 +117,16 @@ export class ConectoresService {
     usuarioId: string | null,
     filtro?: { categoria?: string; apenasConectados?: boolean },
   ): Promise<ConnectorWithStatus[]> {
-    const vinculos = await this.prisma.empresaConector.findMany({
+    const vinculos: Vinculo[] = await this.prisma.empresaConector.findMany({
       where: visiveisPara(empresaId, usuarioId),
+      orderBy: { criadoEm: 'asc' },
     });
-    const byConnector = new Map(vinculos.map((v) => [v.connectorId, v]));
+    const byConnector = new Map<string, Vinculo[]>();
+    for (const v of vinculos) {
+      byConnector.set(v.connectorId, [...(byConnector.get(v.connectorId) ?? []), v]);
+    }
 
-    let lista = connectors.map((c) => ({
-      ...c,
-      connected: byConnector.has(c.id),
-      connectedAt: byConnector.get(c.id)?.criadoEm ?? null,
-      workspace: byConnector.get(c.id)?.teamName ?? null,
-      hasCredentials: Boolean(byConnector.get(c.id)?.accessTokenEncrypted),
-      credenciais: this.resumoCredenciais(byConnector.get(c.id)),
-    }));
+    let lista = connectors.map((c) => this.comEstado(c, byConnector.get(c.id) ?? []));
     if (filtro?.categoria) {
       lista = lista.filter((c) => c.category === filtro.categoria);
     }
@@ -101,19 +143,34 @@ export class ConectoresService {
   ): Promise<ConnectorWithStatus> {
     const conector = this.requireFromCatalog(connectorId);
     // Pessoal sem usuário (MCP): não há o que mostrar — aparece desconectado.
-    const vinculo =
+    const vinculos: Vinculo[] =
       ehPessoal(connectorId) && !usuarioId
-        ? null
-        : await this.prisma.empresaConector.findUnique({
-            where: chaveConexao(empresaId, connectorId, usuarioId),
+        ? []
+        : await this.prisma.empresaConector.findMany({
+            where: { empresaId, connectorId, titular: titularDe(connectorId, usuarioId) },
+            orderBy: { criadoEm: 'asc' },
           });
+    return this.comEstado(conector, vinculos);
+  }
+
+  /** Conector do catálogo + o estado das contas conectadas. */
+  private comEstado(conector: Connector, vinculos: Vinculo[]): ConnectorWithStatus {
+    const contas: ContaConectada[] = vinculos.map((v) => ({
+      contaRef: v.contaRef,
+      conta: v.teamName ?? (v.contaRef || null),
+      connectedAt: v.criadoEm,
+      hasCredentials: Boolean(v.accessTokenEncrypted || v.credenciaisEncrypted),
+      credenciais: this.resumoCredenciais(v),
+    }));
+    const primeiro = vinculos[0];
     return {
       ...conector,
-      connected: Boolean(vinculo),
-      connectedAt: vinculo?.criadoEm ?? null,
-      workspace: vinculo?.teamName ?? null,
-      hasCredentials: Boolean(vinculo?.accessTokenEncrypted),
-      credenciais: this.resumoCredenciais(vinculo),
+      connected: vinculos.length > 0,
+      connectedAt: primeiro?.criadoEm ?? null,
+      workspace: primeiro?.teamName ?? null,
+      hasCredentials: vinculos.some((v) => Boolean(v.accessTokenEncrypted)),
+      credenciais: this.resumoCredenciais(primeiro),
+      contas,
     };
   }
 
@@ -135,6 +192,11 @@ export class ConectoresService {
         'O Telegram conecta pelo código de vínculo: gere-o em Configurações → Conectores → Telegram.',
       );
     }
+    if (connectorId === CONECTOR_IMAP) {
+      throw new BadRequestException(
+        'A caixa IMAP conecta pelo formulário: informe servidor, usuário e senha em Conectores → IMAP / Proton Mail.',
+      );
+    }
     const titular = titularDe(connectorId, usuarioId);
     await this.prisma.empresaConector.upsert({
       where: chaveConexao(empresaId, connectorId, usuarioId),
@@ -144,30 +206,51 @@ export class ConectoresService {
     return this.get(empresaId, usuarioId, connectorId);
   }
 
-  /** Desativa o conector (idempotente). Pessoal: só a conexão de `usuarioId`. */
+  /**
+   * Desativa o conector (idempotente). Pessoal: só a conexão de `usuarioId`.
+   * `conta`: nos multiconta, desconecta só aquela conta; sem ela, todas.
+   */
   async disconnect(
     empresaId: string,
     usuarioId: string | null,
     connectorId: string,
+    conta?: string | null,
   ): Promise<ConnectorWithStatus> {
     this.requireFromCatalog(connectorId);
     const titular = titularDe(connectorId, usuarioId);
-    // Google: Gmail, Calendar e Drive dividem a mesma concessão; revogar
-    // derruba as três. Só revoga no Google quando este é o último conector
-    // Google conectado — senão apenas esquece o vínculo local.
-    // A concessão é da PESSOA: conta só os conectores Google dela.
+    const umaConta = Boolean(conta) && ehMulticonta(connectorId);
+    const alvo = {
+      empresaId,
+      connectorId,
+      titular,
+      ...(umaConta ? { contaRef: contaRefDe(connectorId, conta) } : {}),
+    };
+    // Google: Gmail, Calendar e Drive da MESMA conta Google dividem a mesma
+    // concessão; revogar derruba as três. Só revoga quando nenhum outro
+    // conector Google dela continua conectado com aquela conta — senão
+    // apenas esquece o vínculo local. A concessão é da PESSOA: só conta os
+    // conectores Google dela.
     if (OauthProviderService.ehGoogle(connectorId)) {
-      const outros = await this.prisma.empresaConector.count({
-        where: {
-          empresaId,
-          titular,
-          connectorId: {
-            in: OauthProviderService.idsGoogle().filter((id) => id !== connectorId),
+      const saindo = await this.prisma.empresaConector.findMany({ where: alvo });
+      const idsSaindo = saindo.map((v) => v.id);
+      for (const v of saindo) {
+        if (!v.accessTokenEncrypted && !v.refreshTokenEncrypted) continue;
+        const outros = await this.prisma.empresaConector.count({
+          where: {
+            empresaId,
+            titular,
+            id: { notIn: idsSaindo },
+            connectorId: { in: OauthProviderService.idsGoogle() },
+            accessTokenEncrypted: { not: null },
+            // Mesma conta Google (o e-mail autorizado). Sem rótulo, por
+            // segurança, qualquer outro conector Google segura a revogação.
+            ...(v.teamName ? { teamName: v.teamName } : {}),
           },
-          accessTokenEncrypted: { not: null },
-        },
-      });
-      if (outros === 0) await this.oauth.revogarGoogle(empresaId, usuarioId, connectorId);
+        });
+        if (outros === 0) {
+          await this.oauth.revogarGoogle(empresaId, usuarioId, connectorId, v.contaRef);
+        }
+      }
     }
     // Telegram: revoga o vínculo (o bot deixa de aceitar a conta). A fila já
     // recebida continua chegando às Notas — nada é descartado.
@@ -178,10 +261,33 @@ export class ConectoresService {
       });
       await this.prisma.telegramCodigoVinculo.deleteMany({ where: { usuarioId, usadoEm: null } });
     }
-    await this.prisma.empresaConector.deleteMany({
-      where: { empresaId, connectorId, titular },
-    });
+    await this.prisma.empresaConector.deleteMany({ where: alvo });
     return this.get(empresaId, usuarioId, connectorId);
+  }
+
+  /**
+   * Ressincronizar: OAuth renova o token à força e relê a conta; IMAP faz
+   * login de novo. Atualiza o rótulo (`teamName`) e devolve o resultado por
+   * conta, além do estado atualizado do conector.
+   */
+  async sincronizar(
+    empresaId: string,
+    usuarioId: string,
+    connectorId: string,
+    conta?: string | null,
+  ): Promise<ConnectorWithStatus & { sincronizacao: ResultadoSincronizacao[] }> {
+    this.requireFromCatalog(connectorId);
+    let sincronizacao: ResultadoSincronizacao[] = [];
+    if (connectorId === CONECTOR_IMAP) {
+      sincronizacao = await this.imap.sincronizar(empresaId, usuarioId, conta);
+    } else if (OauthProviderService.ehOauth(connectorId)) {
+      sincronizacao = await this.oauth.sincronizar(empresaId, usuarioId, connectorId, conta);
+    }
+    const estado = await this.get(empresaId, usuarioId, connectorId);
+    if (conta && sincronizacao.length === 0 && ehMulticonta(connectorId)) {
+      throw new NotFoundException('Conta não encontrada neste conector.');
+    }
+    return { ...estado, sincronizacao };
   }
 
   /**
@@ -193,8 +299,12 @@ export class ConectoresService {
    */
   async salvarCredenciais(
     empresaId: string,
+    /** Dono, nos conectores pessoais (IMAP); ignorado nos da organização. */
+    usuarioId: string | null,
     connectorId: string,
     campos: Record<string, string>,
+    /** Conta sendo editada, nos multiconta; ausente = conta nova. */
+    conta?: string | null,
   ): Promise<ConnectorWithStatus> {
     this.requireFromCatalog(connectorId);
 
@@ -255,23 +365,48 @@ export class ConectoresService {
       );
     }
 
+    // IMAP: valida a configuração e faz login antes de gravar — senha errada
+    // ou Bridge fechado aparece já no formulário, não depois na caixa.
+    let teamName: string | null = null;
+    if (connectorId === CONECTOR_IMAP) {
+      const cfg = configDeCampos(limpos);
+      await this.imap.testar(cfg);
+      teamName = cfg.usuario;
+    }
+
+    // Pessoal (IMAP): da pessoa, uma linha por conta (contaRef = usuário).
+    // Da organização (Teams, Zapier...): titular "" e conta única.
+    const titular = titularDe(connectorId, usuarioId);
+    const contaRef = contaRefDe(connectorId, teamName);
     const credenciaisEncrypted = this.crypto.encrypt(JSON.stringify(limpos));
-    // Credenciais de formulário são sempre da organização (titular "").
+    const agora = new Date();
     await this.prisma.empresaConector.upsert({
-      where: chaveConexao(empresaId, connectorId, null),
+      where: chaveConexao(empresaId, connectorId, usuarioId, contaRef),
       create: {
         empresaId,
         connectorId,
         origem: 'app',
+        titular,
+        contaRef,
+        usuarioId: titular || null,
         credenciaisEncrypted,
-        credenciaisAtualizadoEm: new Date(),
+        credenciaisAtualizadoEm: agora,
+        ...(teamName ? { teamName } : {}),
       },
       update: {
         credenciaisEncrypted,
-        credenciaisAtualizadoEm: new Date(),
+        credenciaisAtualizadoEm: agora,
+        ...(teamName ? { teamName } : {}),
       },
     });
-    return this.get(empresaId, null, connectorId);
+    // Editou a conta e trocou o usuário: a linha antiga vira a nova.
+    const anterior = contaRefDe(connectorId, conta);
+    if (ehMulticonta(connectorId) && conta && anterior !== contaRef) {
+      await this.prisma.empresaConector.deleteMany({
+        where: { empresaId, connectorId, titular, contaRef: anterior },
+      });
+    }
+    return this.get(empresaId, usuarioId, connectorId);
   }
 
   /**

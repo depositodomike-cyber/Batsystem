@@ -8,6 +8,12 @@
 // Só liga com TELEGRAM_BOT_TOKEN e nunca em deploy serverless (VERCEL), onde
 // não há processo de longa duração.
 //
+// Só UM processo pode fazer getUpdates por token: dois ao mesmo tempo se
+// derrubam (409 Conflict) e as mensagens caem ora num banco, ora no outro.
+// Por isso o polling roda só na API embutida do Oracle Desktop (que define
+// ORACLE_DESKTOP=1). A API de desenvolvimento não faz polling, a não ser com
+// TELEGRAM_POLLING=1 — e aí o app precisa estar fechado.
+//
 // Entrega: o offset só avança DEPOIS de gravar a mensagem (pelo menos uma
 // vez); a chave única chatId+messageId deixa a gravação idempotente.
 import { randomUUID } from 'node:crypto';
@@ -30,10 +36,34 @@ export interface EstadoBot {
   motivo?: string;
 }
 
-export function estadoBot(configurado: boolean, ehVercel: boolean): EstadoBot {
-  if (!configurado) return { ativo: false, motivo: 'TELEGRAM_BOT_TOKEN ausente ou inválido.' };
-  if (ehVercel) return { ativo: false, motivo: 'Indisponível em deploy serverless (use a API local).' };
+export interface AmbienteBot {
+  configurado: boolean;
+  ehVercel: boolean;
+  /** API embutida do Oracle Desktop (ORACLE_DESKTOP=1). */
+  noApp: boolean;
+  /** Polling pedido explicitamente fora do app (TELEGRAM_POLLING=1). */
+  forcado: boolean;
+}
+
+export function estadoBot(a: AmbienteBot): EstadoBot {
+  if (!a.configurado) return { ativo: false, motivo: 'TELEGRAM_BOT_TOKEN ausente ou inválido.' };
+  if (a.ehVercel) return { ativo: false, motivo: 'Indisponível em deploy serverless (use a API local).' };
+  if (!a.noApp && !a.forcado) {
+    return {
+      ativo: false,
+      motivo: 'o polling roda só no Oracle Desktop (para forçar aqui, TELEGRAM_POLLING=1 com o app fechado).',
+    };
+  }
   return { ativo: true };
+}
+
+export function ambienteBot(configurado: boolean, env: NodeJS.ProcessEnv = process.env): AmbienteBot {
+  return {
+    configurado,
+    ehVercel: Boolean(env.VERCEL),
+    noApp: env.ORACLE_DESKTOP === '1',
+    forcado: env.TELEGRAM_POLLING === '1',
+  };
 }
 
 @Injectable()
@@ -50,7 +80,7 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
   ) {}
 
   onApplicationBootstrap(): void {
-    const e = estadoBot(this.api.configurado(), Boolean(process.env.VERCEL));
+    const e = estadoBot(ambienteBot(this.api.configurado()));
     if (!e.ativo) {
       this.logger.log(`Bot do Telegram desligado: ${e.motivo}`);
       return;

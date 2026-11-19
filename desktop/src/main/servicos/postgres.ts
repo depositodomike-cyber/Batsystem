@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { Client } from "pg";
 import { arquivoLog, pastaBinariosPostgres, pastaDadosPostgres } from "./caminhos";
@@ -103,6 +104,7 @@ export async function iniciar(): Promise<number> {
     try {
       if (await rodando()) await parar();
       const porta = await portaLivre();
+      const logServidor = arquivoLog("postgres.log");
       await pgCtlStart([
         "start",
         "-D",
@@ -111,10 +113,10 @@ export async function iniciar(): Promise<number> {
         "-t",
         "60",
         "-l",
-        arquivoLog("postgres.log"),
+        logServidor,
         "-o",
         `-p ${porta} -c listen_addresses=127.0.0.1`,
-      ]);
+      ], logServidor);
       portaAtual = porta;
       return porta;
     } catch (err) {
@@ -126,53 +128,180 @@ export async function iniciar(): Promise<number> {
   throw ultimoErro instanceof Error ? ultimoErro : new Error(String(ultimoErro));
 }
 
-function registrarPgCtl(linha: string): void {
+/**
+ * Grava uma linha num log. Se o arquivo da pasta de logs não puder ser aberto
+ * (já aconteceu: a falha da partida não deixou rastro nenhum), grava numa
+ * cópia na pasta temporária do Windows, para o motivo não se perder.
+ */
+export function registrarLog(nome: string, linha: string): void {
+  const texto = `${new Date().toISOString()} ${linha}\n`;
   try {
-    appendFileSync(arquivoLog("pg_ctl.log"), `${new Date().toISOString()} ${linha}\n`);
-  } catch {
-    // log é opcional
+    appendFileSync(arquivoLog(nome), texto);
+  } catch (err) {
+    try {
+      const motivo = err instanceof Error ? err.message : String(err);
+      appendFileSync(path.join(os.tmpdir(), `oracle-${nome}`), `${texto}(log principal indisponível: ${motivo})\n`);
+    } catch {
+      // sem onde gravar
+    }
   }
+}
+
+function registrarPgCtl(linha: string): void {
+  registrarLog("pg_ctl.log", linha);
+}
+
+/** Últimas linhas não vazias de um texto (para a tela de erro). */
+export function ultimasLinhas(texto: string, n = 6, max = 700): string {
+  const linhas = texto
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter(Boolean);
+  const fim = linhas.slice(-n).join("\n");
+  return fim.length > max ? `…${fim.slice(-max)}` : fim;
+}
+
+/**
+ * Código de saída do Windows em hexadecimal quando é um NTSTATUS (crash):
+ * 3221226505 → "0xC0000409".
+ */
+export function descreverCodigo(code: number | null, signal: NodeJS.Signals | null = null): string {
+  if (code === null) return signal ? `sinal ${signal}` : "sem código";
+  const u = code >>> 0;
+  return u >= 0xc0000000 ? `0x${u.toString(16).toUpperCase()}` : String(code);
+}
+
+/** Variáveis do ambiente que mudam a partida do postgres (idioma, PG*, caminhos). */
+function ambienteRelevante(): string {
+  const env = process.env;
+  const chaves = Object.keys(env)
+    .filter((k) => /^(LANG|LANGUAGE|LC_.*|PG.*|TZ|TEMP|TMP|SYSTEMROOT|COMSPEC)$/i.test(k))
+    .sort();
+  const partes = chaves.map((k) => `${k}=${k.toUpperCase().startsWith("PGPASS") ? "***" : env[k]}`);
+  partes.push(`PATH(${(env.PATH ?? env.Path ?? "").length} chars)`, `cwd=${process.cwd()}`);
+  return partes.join(" ");
+}
+
+/**
+ * Roda o `postgres.exe` direto, só lendo a configuração (`-C port`): passa pela
+ * mesma inicialização do processo (DLLs, idioma, leitura do pgdata) sem subir o
+ * servidor. Quando o pg_ctl só diz "código 1", isto mostra o código real de
+ * saída (ex.: 0xC0000409, crash) e o que o postgres escreveu.
+ */
+function sondarPostgres(): Promise<string> {
+  return new Promise((resolve) => {
+    const pedacos: Buffer[] = [];
+    const p = spawn(exe("postgres"), ["-C", "port", "-D", pastaDadosPostgres()], {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    p.stdout?.on("data", (b: Buffer) => pedacos.push(b));
+    p.stderr?.on("data", (b: Buffer) => pedacos.push(b));
+    const t = setTimeout(() => p.kill(), 15_000);
+    p.once("error", (err) => {
+      clearTimeout(t);
+      resolve(`não executou: ${err.message}`);
+    });
+    p.once("close", (code, signal) => {
+      clearTimeout(t);
+      const saida = decodificar(Buffer.concat(pedacos));
+      resolve(`saída ${descreverCodigo(code, signal)}${saida.trim() ? `: ${ultimasLinhas(saida, 4, 400)}` : ""}`);
+    });
+  });
 }
 
 /**
  * `pg_ctl start` esperando o processo SAIR (e não os pipes fecharem): o
  * postgres herda os handles e os manteria abertos. A saída do PRÓPRIO pg_ctl
- * (o motivo de uma falha) vai para logs/pg_ctl.log; a do servidor, para
- * postgres.log (-l).
+ * é lida pela app (não entregue como arquivo: se o arquivo não abrisse, o
+ * motivo da falha sumia) e gravada em logs/pg_ctl.log; a do servidor vai para
+ * postgres.log (-l). Na falha, a mensagem traz o fim da saída do pg_ctl, o do
+ * postgres.log e uma sondagem direta do postgres.exe.
  */
-function pgCtlStart(args: string[]): Promise<void> {
+function pgCtlStart(args: string[], logServidor: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    let fd: number | null = null;
-    try {
-      fd = openSync(arquivoLog("pg_ctl.log"), "a");
-    } catch {
-      fd = null;
-    }
-    const saida = fd ?? "ignore";
-    const p = spawn(exe("pg_ctl"), args, { stdio: ["ignore", saida, saida], windowsHide: true });
-    const fechar = () => {
-      if (fd !== null) {
-        try {
-          closeSync(fd);
-        } catch {
-          // já fechado
-        }
-        fd = null;
-      }
+    const pedacos: Buffer[] = [];
+    const tamanhoAntes = tamanhoArquivo(logServidor);
+    const p = spawn(exe("pg_ctl"), args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    p.stdout?.on("data", (b: Buffer) => pedacos.push(b));
+    p.stderr?.on("data", (b: Buffer) => pedacos.push(b));
+    // O postgres herda estes pipes: soltá-los ao fim para não segurar o processo.
+    const soltar = () => {
+      p.stdout?.destroy();
+      p.stderr?.destroy();
     };
     const t = setTimeout(() => p.kill(), 90_000);
     p.once("error", (err) => {
       clearTimeout(t);
-      fechar();
+      soltar();
+      registrarPgCtl(`pg_ctl não executou: ${err.message}`);
       reject(err);
     });
-    p.once("exit", (code) => {
+    p.once("exit", (code, signal) => {
       clearTimeout(t);
-      fechar();
-      if (code === 0) resolve();
-      else reject(new Error(`pg_ctl start falhou (código ${code}). Veja pg_ctl.log e postgres.log.`));
+      // Dá um instante para o resto da saída chegar pelos pipes.
+      setTimeout(() => {
+        soltar();
+        const saida = decodificar(Buffer.concat(pedacos));
+        if (saida.trim()) registrarPgCtl(saida.trim());
+        if (code === 0) {
+          resolve();
+          return;
+        }
+        void (async () => {
+          const doServidor = ultimasLinhas(lerDesde(logServidor, tamanhoAntes), 4, 500);
+          const sonda = await sondarPostgres();
+          const detalhes = [
+            `pg_ctl start falhou (código ${descreverCodigo(code, signal)}).`,
+            saida.trim() ? `saída do pg_ctl: ${ultimasLinhas(saida, 4, 400)}` : "saída do pg_ctl: (vazia)",
+            doServidor ? `postgres.log: ${doServidor}` : "postgres.log: (nada novo)",
+            `postgres.exe direto: ${sonda}`,
+          ];
+          registrarPgCtl(`${detalhes.join("\n  ")}\n  ambiente: ${ambienteRelevante()}`);
+          reject(new Error(detalhes.join("\n")));
+        })();
+      }, 200);
     });
   });
+}
+
+/**
+ * Saída das ferramentas do Postgres: UTF-8 ou, no Windows em português, a
+ * página de código ANSI (windows-1252) — sem isto os acentos viram "�".
+ */
+export function decodificar(buf: Buffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder("windows-1252").decode(buf);
+  }
+}
+
+function tamanhoArquivo(arquivo: string): number {
+  try {
+    return statSync(arquivo).size;
+  } catch {
+    return 0;
+  }
+}
+
+/** O que foi acrescentado a um arquivo desde `inicio` (até 64 KB). */
+function lerDesde(arquivo: string, inicio: number): string {
+  try {
+    const fim = statSync(arquivo).size;
+    if (fim <= inicio) return "";
+    const ini = Math.max(inicio, fim - 64 * 1024);
+    const buf = Buffer.alloc(fim - ini);
+    const fd = openSync(arquivo, "r");
+    try {
+      readSync(fd, buf, 0, buf.length, ini);
+    } finally {
+      closeSync(fd);
+    }
+    return decodificar(buf);
+  } catch {
+    return "";
+  }
 }
 
 export async function parar(): Promise<void> {

@@ -95,6 +95,9 @@ export function envDaApi(cfg: ConfigBackend): Record<string, string> {
     CORS_ALLOW_LOCALHOST: "false",
     DESKTOP_ACHADOS_PATH: path.join(pastaApi(), "achados.md"),
     PRISMA_HIDE_UPDATE_MESSAGE: "1",
+    // Marca a API embutida: só ela faz o polling do bot do Telegram (um token
+    // aceita um único getUpdates por vez; a API de dev não disputa com o app).
+    ORACLE_DESKTOP: "1",
   };
 }
 

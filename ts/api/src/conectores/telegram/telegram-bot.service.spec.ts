@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { estadoBot, TelegramBotService } from './telegram-bot.service';
+import { ambienteBot, estadoBot, TelegramBotService } from './telegram-bot.service';
 import { MSG } from './telegram-regras';
 import type { TgMessage, TgUpdate } from './telegram-api.service';
 
@@ -137,8 +137,19 @@ describe('TelegramBotService — fila e idempotência', () => {
 
 describe('estadoBot', () => {
   it('liga só com token e fora do serverless', () => {
-    expect(estadoBot(true, false).ativo).toBe(true);
-    expect(estadoBot(false, false).ativo).toBe(false);
-    expect(estadoBot(true, true).ativo).toBe(false);
+    expect(estadoBot(ambienteBot(true, { ORACLE_DESKTOP: '1' })).ativo).toBe(true);
+    expect(estadoBot(ambienteBot(false, { ORACLE_DESKTOP: '1' })).ativo).toBe(false);
+    expect(estadoBot(ambienteBot(true, { ORACLE_DESKTOP: '1', VERCEL: '1' })).ativo).toBe(false);
+  });
+
+  it('fora do app (API de dev) não faz polling, para não disputar o token com o app', () => {
+    const e = estadoBot(ambienteBot(true, {}));
+    expect(e.ativo).toBe(false);
+    expect(e.motivo).toMatch(/Oracle Desktop/);
+    expect(estadoBot(ambienteBot(true, { ORACLE_DESKTOP: 'true' })).ativo).toBe(false);
+  });
+
+  it('TELEGRAM_POLLING=1 força o polling fora do app', () => {
+    expect(estadoBot(ambienteBot(true, { TELEGRAM_POLLING: '1' })).ativo).toBe(true);
   });
 });

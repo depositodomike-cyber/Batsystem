@@ -11,6 +11,10 @@ import { Button, Spinner } from "@/components/ui";
 import { SugerirPosUploadModal } from "./SugerirPosUpload";
 import { NotaMemoriaModal } from "./NotaMemoriaModal";
 import { RepositorioViewSelect } from "./RepositorioViewSelect";
+import { AdicionarWidget } from "./grafo-widgets/AdicionarWidget";
+import { GrafoWidgets } from "./grafo-widgets/GrafoWidgets";
+import { useLayoutGrafo } from "./grafo-widgets/useLayoutGrafo";
+import type { TipoWidget } from "./grafo-widgets/tipos";
 import { EVENTO_REPOSITORIO_ATUALIZADO } from "./drive/importacao";
 import { getCurrentProduct } from "@/app/navigation/ceoOs";
 import { useThemeContext } from "@/app/contexts/theme/context";
@@ -180,6 +184,13 @@ export default function MemoriaGrafo() {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
+  // Widgets operacionais que existem só nesta tela (layout por usuário).
+  const widgets = useLayoutGrafo(wrapRef);
+  const widgetsEmUso = useMemo(() => {
+    const n: Partial<Record<TipoWidget, number>> = {};
+    for (const w of widgets.instancias) n[w.tipo] = (n[w.tipo] ?? 0) + 1;
+    return n;
+  }, [widgets.instancias]);
 
   const [graph, setGraph] = useState<Graph>({ nodes: [], links: [] });
   const [loading, setLoading] = useState(false);
@@ -1646,6 +1657,10 @@ export default function MemoriaGrafo() {
         <div className="absolute end-2 top-2 z-10 flex max-w-[calc(100%-1rem)] flex-col items-end gap-1.5 sm:end-4 sm:top-4 sm:max-w-none">
           <div className="flex items-center gap-2">
             <RepositorioViewSelect compact />
+            <AdicionarWidget
+              onAdicionar={widgets.adicionar}
+              emUso={widgetsEmUso}
+            />
             <Button
               onClick={sincronizar}
               color="primary"
@@ -1751,6 +1766,9 @@ export default function MemoriaGrafo() {
               : "Clique em uma nota para abrir e editar o .md"}
           </span>
         )}
+
+        {/* Widgets operacionais flutuantes (só nesta tela). */}
+        <GrafoWidgets areaRef={wrapRef} layout={widgets} />
 
         {/* Contexto do que está selecionado. Overlay: se encolhesse o canvas, o
             ResizeObserver reaqueceria a física e o grafo daria um salto. */}

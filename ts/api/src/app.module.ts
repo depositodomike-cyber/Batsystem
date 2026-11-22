@@ -21,6 +21,7 @@ import { TelegramModule } from './conectores/telegram/telegram.module';
 import { McpModule } from './mcp/mcp.module';
 import { UsoModule } from './uso/uso.module';
 import { OrquestradorModule } from './orquestrador/orquestrador.module';
+import { LayoutTelaModule } from './layout-tela/layout-tela.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -48,6 +49,7 @@ import { HealthController } from './health.controller';
     McpModule,
     UsoModule,
     OrquestradorModule,
+    LayoutTelaModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

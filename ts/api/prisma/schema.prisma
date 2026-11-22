@@ -1281,6 +1281,24 @@ model PerfilPessoal {
   @@map("perfis_pessoais")
 }
 
+/// Layout de uma tela, por usuário (ex.: widgets flutuantes do Grafo do
+/// Repositório). Só preferência visual: posição, tamanho, ordem, minimizado.
+/// Apagar a linha não afeta dado nenhum de outro módulo.
+model LayoutTela {
+  id           String   @id @default(cuid())
+  empresaId    String
+  usuarioId    String
+  /// Identificador da tela (whitelist em src/layout-tela/layout-tela.service.ts).
+  tela         String
+  dados        Json     @default("{}")
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@unique([usuarioId, tela])
+  @@index([empresaId])
+  @@map("layouts_tela")
+}
+
 /// Resumo Matinal: cache do briefing do dia (um por usuário, data local e período).
 /// Não é memória — só guarda o que foi gerado para não regenerar a cada abertura.
 model Briefing {

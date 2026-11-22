@@ -21,6 +21,8 @@ import type { AuthenticatedUser } from '@/auth/jwt.strategy';
 import { OrquestradorService, type EventoOrquestrador } from './orquestrador.service';
 import { OrquestrarDto } from './dto/orquestrar.dto';
 import { DecisaoDto } from './dto/decisao.dto';
+import { comLiberacao } from '@/ai/alfred/liberacao';
+import { detalhesDoBloqueio } from '@/ai/alfred/alfred.service';
 
 type Enviar = (payload: EventoOrquestrador | { type: 'done' }) => void;
 
@@ -74,7 +76,7 @@ export class OrquestradorController {
         err instanceof HttpException
           ? String((err.getResponse() as { message?: string }).message ?? err.message)
           : 'Erro ao processar o pedido. Tente novamente.';
-      enviar({ type: 'error', message });
+      enviar({ type: 'error', message, ...detalhesDoBloqueio(err) });
     } finally {
       enviar({ type: 'done' });
       res.end();
@@ -96,7 +98,7 @@ export class OrquestradorController {
   ): Promise<void> {
     this.exigirAtivo();
     await this.comSse(res, (enviar) =>
-      this.orquestrador.orquestrar(
+      comLiberacao(dto.liberarSensivel === true, () => this.orquestrador.orquestrar(
         {
           user,
           texto: dto.texto,
@@ -110,9 +112,10 @@ export class OrquestradorController {
           agentesSistema: dto.agentesSistema ?? null,
           origem: dto.origem,
           alternativas: dto.alternativas ?? [],
+          liberarSensivel: dto.liberarSensivel === true,
         },
         enviar,
-      ),
+      )),
     );
   }
 

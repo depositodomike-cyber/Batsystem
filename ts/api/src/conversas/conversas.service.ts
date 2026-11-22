@@ -352,6 +352,8 @@ export class ConversasService {
      * dela, para o cliente buscar as etapas ao reabrir a conversa.
      */
     execucaoId?: string;
+    /** Modelo que respondeu (Alfred), para o chat mostrar ao reabrir. */
+    modelo?: { provider: string; model: string; modo: string; gratuito: boolean };
   }): Promise<{ conversaId: string; nova: boolean; mensagemId: string }> {
     const repositorioId = params.repositorioId?.trim() || null;
     const existing = params.conversaId
@@ -399,6 +401,7 @@ export class ConversasService {
           ? { arquivos: params.arquivos as Prisma.InputJsonValue }
           : {}),
         ...(params.execucaoId ? { execucaoId: params.execucaoId } : {}),
+        ...(params.modelo ? { modelo: params.modelo } : {}),
       },
     );
     // O agente não é mais um estado da conversa (é chamado por @menção, por

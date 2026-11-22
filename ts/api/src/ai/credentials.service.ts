@@ -9,7 +9,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { CryptoService } from './crypto';
 import {
   isKnownProvider,
-  isLlmProvider,
+  validaChaveNoProvedor,
   providerServes,
   type AiModality,
 } from './catalogo';
@@ -94,7 +94,7 @@ export class AiCredentialsService {
     // deixava o tenant sem conseguir conectar chave boa; agora a chave entra
     // sem carimbo de validação e o aviso explica o porquê.
     let aviso: string | undefined;
-    if (isLlmProvider(provider)) {
+    if (validaChaveNoProvedor(provider)) {
       const check = await getProvider(provider).validateKey(apiKey);
       if (check.status === 'invalida') {
         throw new BadRequestException(

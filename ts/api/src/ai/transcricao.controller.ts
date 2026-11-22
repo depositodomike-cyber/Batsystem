@@ -94,7 +94,7 @@ export class TranscricaoController {
     }
 
     const userPrompt = buildTranscricaoUser(conteudo, (body.instrucoes || '').trim(), titulosMemoria);
-    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_TRANSCRICAO, userPrompt, 16000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_TRANSCRICAO, userPrompt, 16000, 'transcricao');
     const { titulo, ata } = parseAtaEstrategica(text);
 
     // Salva a ata na Memória (categoria Reuniões), como o Oracle grava no vault.

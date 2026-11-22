@@ -1,6 +1,7 @@
 import type { ConversaMessage } from "@/services/api/conversas";
 
 import type { Turno } from "./context";
+import type { ModeloUsado } from "@/services/api/aiModo";
 
 // ----------------------------------------------------------------------
 
@@ -12,6 +13,7 @@ function respostaDe(m: ConversaMessage) {
   const fontes = m.meta?.fontes;
   const arquivos = m.meta?.arquivos;
   const execucaoId = m.meta?.execucaoId;
+  const modelo = m.meta?.modelo;
   return {
     resposta: m.text,
     fontes: Array.isArray(fontes) ? fontes : [],
@@ -19,6 +21,9 @@ function respostaDe(m: ConversaMessage) {
     agente: m.meta?.agente ?? null,
     arquivos: Array.isArray(arquivos) ? arquivos : [],
     mensagemId: m.id,
+    ...(modelo && typeof modelo === "object" && typeof modelo.model === "string"
+      ? { modelo: modelo as ModeloUsado }
+      : {}),
     // Só o id: as etapas são buscadas quando o usuário abre o resumo.
     ...(typeof execucaoId === "string" && execucaoId
       ? { execucao: { id: execucaoId, etapas: [] } }

@@ -3,12 +3,24 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AiProvider } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
-import { getProvider, type LlmWebResult } from './providers';
+import { getProvider, type LlmUsage, type LlmWebResult } from './providers';
+import { AlfredBloqueadoException, AlfredService } from './alfred/alfred.service';
+import { DecisoesModeloService, type TentativaFalha } from './alfred/decisoes.service';
+import { analisarTarefa, type EntradaAnalise } from './alfred/analisador';
+import { custoEstimado, metaDoModelo } from './alfred/catalogo-modelos';
+import { URL_MODELOS_OPENROUTER } from './alfred/openrouter-descoberta';
+import {
+  DESCONHECIDO,
+  type AnaliseTarefa,
+  type CandidatoIa,
+  type ModeloUsado,
+  type PlanoModelo,
+} from './alfred/tipos';
 import {
   validarFerramentas,
   type DefinicaoFerramenta,
@@ -43,14 +55,22 @@ export interface ChatInput {
   messages: ChatTurn[];
 }
 
-/** Um modelo candidato a atender a chamada, na ordem de prioridade do tenant. */
-interface CandidatoIa {
-  /** Id da conexão BYOK; ausente no modo gerenciado (trial). */
-  id?: string;
-  provider: AiProvider;
-  model: string;
-  apiKey: string;
-  managed: boolean;
+/** Quem pediu a chamada e o que o analisador viu nela (para o Alfred e o log). */
+interface ContextoChamada {
+  empresaId: string;
+  usuarioId: string;
+  fonte: string;
+  analise: AnaliseTarefa;
+  /** Execução do orquestrador, quando a chamada é um turno dela. */
+  execucaoId?: string;
+}
+
+/** Resultado do failover: o que respondeu, quem respondeu e o caminho até lá. */
+interface Atendimento<T> {
+  resultado: T;
+  candidato: CandidatoIa;
+  plano: PlanoModelo;
+  tentativas: TentativaFalha[];
 }
 
 /** Enquadramento da plataforma, anexado ao prompt da persona. */
@@ -71,6 +91,12 @@ export class AiService {
     private readonly vault: VaultService,
     private readonly memorias: MemoriasService,
     private readonly perfil: PerfilService,
+    /**
+     * Opcionais: sem o Alfred (ex.: testes antigos) tudo segue a fila de
+     * prioridade, exatamente como antes do roteamento existir.
+     */
+    @Optional() private readonly alfred?: AlfredService,
+    @Optional() private readonly decisoes?: DecisoesModeloService,
   ) {}
 
   /**
@@ -286,30 +312,180 @@ ${PLATFORM_FRAMING}${conexoes}`;
   }
 
   /**
-   * Executa a chamada no primeiro modelo da fila e, se ele falhar por culpa do
-   * provedor, tenta o próximo. Se todos falharem, traduz o último erro.
+   * Lista de tentativa da chamada conforme o modo do usuário (Alfred). Sem o
+   * Alfred injetado, é a fila de prioridade de sempre.
+   */
+  private async planejar(c: ContextoChamada): Promise<PlanoModelo> {
+    const fila = () => this.resolveCandidatos(c.empresaId);
+    if (!this.alfred) {
+      return { modo: 'fila', candidatos: await fila(), avaliados: [] };
+    }
+    try {
+      return await this.alfred.planejar({
+        empresaId: c.empresaId,
+        usuarioId: c.usuarioId,
+        analise: c.analise,
+        execucaoId: c.execucaoId,
+        fila,
+      });
+    } catch (err) {
+      if (err instanceof AlfredBloqueadoException) {
+        // Bloqueio também é decisão: fica no log, sem nenhuma chamada feita.
+        this.decisoes?.registrar({
+          empresaId: c.empresaId,
+          usuarioId: c.usuarioId,
+          execucaoId: c.execucaoId,
+          fonte: c.fonte,
+          modo: 'alfred_free',
+          analise: c.analise,
+          avaliados: [],
+          tentativas: [],
+          status: 'bloqueado',
+          motivo: err.message,
+          gratuito: true,
+        });
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Isolamento do Alfred Free (última barreira antes do provedor): no modo
+   * gratuito, só um gratuito verificado do OpenRouter pode ser chamado. Fora
+   * dele, nenhum modelo do OpenRouter é chamado. Viola = lança sem chamar.
+   */
+  private exigirIsolamento(plano: PlanoModelo, c: CandidatoIa): void {
+    const gratuito =
+      c.gratuito === true && c.provider === 'openrouter' && c.model.endsWith(':free');
+    if (plano.modo === 'alfred_free' ? !gratuito : c.provider === 'openrouter') {
+      throw new ServiceUnavailableException(
+        'Chamada bloqueada pelo isolamento do Alfred Free (modelo gratuito × pago).',
+      );
+    }
+  }
+
+  /**
+   * Executa a chamada no primeiro modelo da lista e, se ele falhar por culpa
+   * do provedor, tenta o próximo. Se todos falharem, registra a decisão e
+   * traduz o último erro. No Alfred Free a lista só tem gratuitos: o
+   * fallback NUNCA chega a um modelo pago.
    */
   private async comFailover<T>(
-    empresaId: string,
+    c: ContextoChamada,
     executar: (candidato: CandidatoIa) => Promise<T>,
-  ): Promise<T> {
-    const candidatos = await this.resolveCandidatos(empresaId);
+  ): Promise<Atendimento<T>> {
+    const plano = await this.planejar(c);
+    const tentativas: TentativaFalha[] = [];
     let ultimoErro: unknown;
 
-    for (let i = 0; i < candidatos.length; i++) {
-      const candidato = candidatos[i];
+    for (let i = 0; i < plano.candidatos.length; i++) {
+      const candidato = plano.candidatos[i];
+      this.exigirIsolamento(plano, candidato);
       try {
-        return await executar(candidato);
+        return { resultado: await executar(candidato), candidato, plano, tentativas };
       } catch (err) {
         ultimoErro = err;
+        tentativas.push(this.descreverFalha(candidato, err));
         const tentarProximo =
-          ehFalhaDeProvedor(err) && i < candidatos.length - 1;
+          ehFalhaDeProvedor(err) && i < plano.candidatos.length - 1;
         this.registrarFalha(candidato, err, tentarProximo);
         if (!tentarProximo) break;
       }
     }
 
-    this.traduzErroProvedor(ultimoErro);
+    this.registrarDecisaoFalha(c, plano, tentativas, ultimoErro);
+    this.traduzErroProvedor(ultimoErro, plano.modo);
+  }
+
+  private descreverFalha(candidato: CandidatoIa, err: unknown): TentativaFalha {
+    return {
+      provider: candidato.provider,
+      model: candidato.model,
+      status: statusDoErro(err),
+      erro: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+    };
+  }
+
+  private registrarDecisaoFalha(
+    c: ContextoChamada,
+    plano: PlanoModelo,
+    tentativas: TentativaFalha[],
+    err: unknown,
+  ): void {
+    this.decisoes?.registrar({
+      empresaId: c.empresaId,
+      usuarioId: c.usuarioId,
+      execucaoId: c.execucaoId,
+      fonte: c.fonte,
+      modo: plano.modo,
+      analise: c.analise,
+      avaliados: plano.avaliados,
+      tentativas,
+      status: 'falhou',
+      motivo: err instanceof Error ? err.message : String(err ?? 'sem modelo para tentar'),
+      gratuito: plano.modo === 'alfred_free',
+    });
+  }
+
+  /**
+   * Fecha uma chamada bem-sucedida: tokens (com provedor e modelo), log de
+   * decisão com o custo estimado e o "modelo usado" que volta ao cliente.
+   */
+  private concluir<T>(
+    c: ContextoChamada,
+    a: Atendimento<T>,
+    usage: LlmUsage | undefined,
+  ): ModeloUsado {
+    const { candidato, plano } = a;
+    const gratuito = candidato.gratuito === true;
+    const meta = metaDoModelo(candidato.provider, candidato.model);
+    const custo = gratuito
+      ? 0
+      : usage
+        ? custoEstimado(meta, usage.entrada, usage.saida)
+        : DESCONHECIDO;
+    const custoUsd = custo === DESCONHECIDO ? null : custo;
+    if (usage) {
+      this.uso.registrar({
+        empresaId: c.empresaId,
+        usuarioId: c.usuarioId,
+        entrada: usage.entrada,
+        saida: usage.saida,
+        fonte: c.fonte,
+        provider: candidato.provider,
+        model: candidato.model,
+      });
+    }
+    this.decisoes?.registrar({
+      empresaId: c.empresaId,
+      usuarioId: c.usuarioId,
+      execucaoId: c.execucaoId,
+      fonte: c.fonte,
+      modo: plano.modo,
+      analise: c.analise,
+      avaliados: plano.avaliados,
+      tentativas: a.tentativas,
+      provider: candidato.provider,
+      model: candidato.model,
+      status: 'ok',
+      motivo: plano.observacao,
+      tokensEntrada: usage?.entrada,
+      tokensSaida: usage?.saida,
+      custoEstimadoUsd: custoUsd,
+      precoFonte: gratuito
+        ? URL_MODELOS_OPENROUTER
+        : meta.preco === DESCONHECIDO
+          ? DESCONHECIDO
+          : `${meta.preco.fonte} (${meta.preco.consultadoEm})`,
+      gratuito,
+    });
+    this.alfred?.contabilizar(c.execucaoId, custoUsd);
+    return { provider: candidato.provider, model: candidato.model, modo: plano.modo, gratuito };
+  }
+
+  /** Monta a análise da tarefa (determinística) a partir do que a chamada leva. */
+  private analisar(e: EntradaAnalise): AnaliseTarefa {
+    return analisarTarefa(e);
   }
 
   /**
@@ -345,47 +521,60 @@ ${PLATFORM_FRAMING}${conexoes}`;
       throw new BadRequestException('Envie ao menos uma mensagem.');
     }
 
-    const system = await this.comDiretrizes(
-      input.empresaId,
-      input.usuarioId,
-      await this.buildSystem(input),
-    );
-    const candidatos = await this.resolveCandidatos(input.empresaId);
+    const base = await this.buildSystem(input);
+    const system = await this.comDiretrizes(input.empresaId, input.usuarioId, base);
+    const c: ContextoChamada = {
+      empresaId: input.empresaId,
+      usuarioId: input.usuarioId,
+      fonte: 'chat',
+      analise: this.analisar({
+        fonte: 'chat',
+        system,
+        textos: messages.map((m) => m.text),
+        maxTokens: 4096,
+        diretrizesAplicadas: system !== base,
+        ferramentas: [],
+        resultadosDeFerramentas: [],
+        precisaWeb: false,
+      }),
+    };
+    const plano = await this.planejar(c);
+    const tentativas: TentativaFalha[] = [];
     let ultimoErro: unknown;
 
-    for (let i = 0; i < candidatos.length; i++) {
-      const candidato = candidatos[i];
+    for (let i = 0; i < plano.candidatos.length; i++) {
+      const candidato = plano.candidatos[i];
+      this.exigirIsolamento(plano, candidato);
       let emitiu = false;
+      let usage: LlmUsage | undefined;
       try {
         const stream = getProvider(candidato.provider).streamChat({
           apiKey: candidato.apiKey,
           model: candidato.model,
           system,
           messages,
-          onUsage: (u) =>
-            this.uso.registrar({
-              empresaId: input.empresaId,
-              usuarioId: input.usuarioId,
-              entrada: u.entrada,
-              saida: u.saida,
-              fonte: 'chat',
-            }),
+          onUsage: (u) => {
+            usage = u;
+          },
         });
         for await (const chunk of stream) {
           emitiu = true;
           yield chunk;
         }
+        this.concluir(c, { resultado: null, candidato, plano, tentativas }, usage);
         return;
       } catch (err) {
         ultimoErro = err;
+        tentativas.push(this.descreverFalha(candidato, err));
         const tentarProximo =
-          !emitiu && ehFalhaDeProvedor(err) && i < candidatos.length - 1;
+          !emitiu && ehFalhaDeProvedor(err) && i < plano.candidatos.length - 1;
         this.registrarFalha(candidato, err, tentarProximo);
         if (!tentarProximo) break;
       }
     }
 
-    this.traduzErroProvedor(ultimoErro);
+    this.registrarDecisaoFalha(c, plano, tentativas, ultimoErro);
+    this.traduzErroProvedor(ultimoErro, plano.modo);
   }
 
   /**
@@ -394,7 +583,15 @@ ${PLATFORM_FRAMING}${conexoes}`;
    * 500 opaco ("Erro na busca") sem pista do que corrigir. Só é chamado depois
    * que TODOS os modelos da fila falharam.
    */
-  private traduzErroProvedor(err: unknown): never {
+  private traduzErroProvedor(err: unknown, modo: PlanoModelo['modo'] = 'fila'): never {
+    if (modo === 'alfred_free') {
+      // Nada de "reconecte o provedor": o usuário precisa saber que o Alfred
+      // Free esgotou os GRATUITOS e que não houve (nem haverá) chamada paga.
+      throw new ServiceUnavailableException(
+        'Nenhum modelo gratuito respondeu agora. O Alfred Free não usa modelos pagos; ' +
+          'tente de novo em instantes ou escolha Alfred no seletor do topo.',
+      );
+    }
     const status = statusDoErro(err);
     if (status === 401 || status === 403) {
       throw new ServiceUnavailableException(
@@ -417,8 +614,8 @@ ${PLATFORM_FRAMING}${conexoes}`;
 
   /**
    * Resposta única (não-streaming) usada por relatórios longos — ex.: a Análise
-   * de conteúdo. Percorre a fila de modelos do tenant com failover e chama o
-   * provedor com um limite de tokens maior que o chat.
+   * de conteúdo. Percorre a lista de modelos (fila ou Alfred) com failover e
+   * chama o provedor com um limite de tokens maior que o chat.
    */
   async completar(
     empresaId: string,
@@ -433,11 +630,26 @@ ${PLATFORM_FRAMING}${conexoes}`;
      * palavra). Em tudo que vira resposta, as diretrizes entram.
      */
     opts: { semDiretrizes?: boolean } = {},
-  ): Promise<{ text: string; truncated: boolean }> {
+  ): Promise<{ text: string; truncated: boolean; modelo?: ModeloUsado }> {
     const systemFinal = opts.semDiretrizes
       ? system
       : await this.comDiretrizes(empresaId, usuarioId, system);
-    const result = await this.comFailover(empresaId, (candidato) =>
+    const c: ContextoChamada = {
+      empresaId,
+      usuarioId,
+      fonte,
+      analise: this.analisar({
+        fonte,
+        system: systemFinal,
+        textos: [user],
+        maxTokens,
+        diretrizesAplicadas: systemFinal !== system,
+        ferramentas: [],
+        resultadosDeFerramentas: [],
+        precisaWeb: false,
+      }),
+    };
+    const a = await this.comFailover(c, (candidato) =>
       getProvider(candidato.provider).complete({
         apiKey: candidato.apiKey,
         model: candidato.model,
@@ -446,22 +658,15 @@ ${PLATFORM_FRAMING}${conexoes}`;
         maxTokens,
       }),
     );
-    if (result.usage) {
-      this.uso.registrar({
-        empresaId,
-        usuarioId,
-        entrada: result.usage.entrada,
-        saida: result.usage.saida,
-        fonte,
-      });
-    }
-    return { text: result.text, truncated: result.truncated };
+    const modelo = this.concluir(c, a, a.resultado.usage);
+    return { text: a.resultado.text, truncated: a.resultado.truncated, modelo };
   }
 
   /**
    * Resposta única com busca na web (fontes citadas) — usada pelo modo "Web" do
    * Prompt e pela ferramenta `buscar_web`. Anthropic e OpenAI pesquisam de
-   * verdade; um provedor sem busca cai numa resposta comum sem fontes.
+   * verdade; um provedor sem busca cai numa resposta comum sem fontes. No
+   * Alfred Free a busca é bloqueada (a do OpenRouter é paga).
    */
   async completarWeb(
     empresaId: string,
@@ -469,9 +674,24 @@ ${PLATFORM_FRAMING}${conexoes}`;
     system: string,
     user: string,
     maxTokens = 4000,
-  ): Promise<LlmWebResult> {
+  ): Promise<LlmWebResult & { modelo?: ModeloUsado }> {
     const systemFinal = await this.comDiretrizes(empresaId, usuarioId, system);
-    const result = await this.comFailover(empresaId, (candidato) => {
+    const c: ContextoChamada = {
+      empresaId,
+      usuarioId,
+      fonte: 'web',
+      analise: this.analisar({
+        fonte: 'web',
+        system: systemFinal,
+        textos: [user],
+        maxTokens,
+        diretrizesAplicadas: systemFinal !== system,
+        ferramentas: [],
+        resultadosDeFerramentas: [],
+        precisaWeb: true,
+      }),
+    };
+    const a = await this.comFailover(c, (candidato) => {
       const provider = getProvider(candidato.provider);
       const params = {
         apiKey: candidato.apiKey,
@@ -491,24 +711,17 @@ ${PLATFORM_FRAMING}${conexoes}`;
             }),
           );
     });
-    if (result.usage) {
-      this.uso.registrar({
-        empresaId,
-        usuarioId,
-        entrada: result.usage.entrada,
-        saida: result.usage.saida,
-        fonte: 'web',
-      });
-    }
-    return result;
+    const modelo = this.concluir(c, a, a.resultado.usage);
+    return { ...a.resultado, modelo };
   }
 
   /**
    * UM turno com ferramentas, com o mesmo failover das outras chamadas. O
    * histórico vai no formato neutro (`tool-use.ts`), então cada turno pode
-   * cair num provedor diferente da fila sem quebrar a conversa. Quem roda o
+   * cair num provedor diferente da lista sem quebrar a conversa. Quem roda o
    * loop (executar as chamadas e mandar os resultados no próximo turno) é o
-   * chamador.
+   * chamador — e é por isso que um fallback aqui NUNCA repete uma ferramenta:
+   * só o pedido ao modelo é reenviado.
    *
    * `semDiretrizes` segue a regra de `completar`: só para passos internos
    * (roteamento, planejamento); turnos que produzem texto para o usuário
@@ -525,8 +738,10 @@ ${PLATFORM_FRAMING}${conexoes}`;
       escolha?: EscolhaFerramenta;
       fonte?: string;
       semDiretrizes?: boolean;
+      /** Execução do orquestrador (log de decisão e teto de custo). */
+      execucaoId?: string;
     },
-  ): Promise<LlmToolsResult & { modelo: string }> {
+  ): Promise<LlmToolsResult & { modelo: string; modeloUsado?: ModeloUsado }> {
     validarFerramentas(p.ferramentas);
     if (p.mensagens.length === 0) {
       throw new BadRequestException('Envie ao menos uma mensagem.');
@@ -534,29 +749,71 @@ ${PLATFORM_FRAMING}${conexoes}`;
     const systemFinal = p.semDiretrizes
       ? p.system
       : await this.comDiretrizes(empresaId, usuarioId, p.system);
-    const result = await this.comFailover(empresaId, async (candidato) => ({
-      ...(await getProvider(candidato.provider).completeWithTools({
+    const fonte = p.fonte ?? 'ferramentas';
+    const maxTokens = p.maxTokens ?? 4000;
+    const c: ContextoChamada = {
+      empresaId,
+      usuarioId,
+      fonte,
+      execucaoId: p.execucaoId,
+      analise: this.analisar({
+        fonte,
+        system: systemFinal,
+        ...textosDasMensagens(p.mensagens),
+        maxTokens,
+        diretrizesAplicadas: systemFinal !== p.system,
+        // Com escolha "nenhuma" o modelo não chama ferramentas neste turno.
+        ferramentas: p.escolha === 'nenhuma' ? [] : p.ferramentas.map((f) => f.nome),
+        precisaWeb: false,
+      }),
+    };
+    const a = await this.comFailover(c, (candidato) =>
+      getProvider(candidato.provider).completeWithTools({
         apiKey: candidato.apiKey,
         model: candidato.model,
         system: systemFinal,
         mensagens: p.mensagens,
         ferramentas: p.ferramentas,
-        maxTokens: p.maxTokens ?? 4000,
+        maxTokens,
         escolha: p.escolha,
-      })),
-      modelo: `${candidato.provider}/${candidato.model}`,
-    }));
-    if (result.usage) {
-      this.uso.registrar({
-        empresaId,
-        usuarioId,
-        entrada: result.usage.entrada,
-        saida: result.usage.saida,
-        fonte: p.fonte ?? 'ferramentas',
-      });
-    }
-    return result;
+      }),
+    );
+    const modeloUsado = this.concluir(c, a, a.resultado.usage);
+    return {
+      ...a.resultado,
+      modelo: `${a.candidato.provider}/${a.candidato.model}`,
+      modeloUsado,
+    };
   }
+}
+
+/**
+ * Textos de um histórico com ferramentas (para o analisador) e os nomes das
+ * ferramentas cujos RESULTADOS já estão nele (o resultado não carrega o nome:
+ * vem da chamada com o mesmo id).
+ */
+function textosDasMensagens(mensagens: MensagemComFerramentas[]): {
+  textos: string[];
+  resultadosDeFerramentas: string[];
+} {
+  const nomePorId = new Map<string, string>();
+  const textos: string[] = [];
+  const resultados: string[] = [];
+  for (const m of mensagens) {
+    for (const b of m.blocos) {
+      if (b.tipo === 'chamada') nomePorId.set(b.id, b.nome);
+    }
+  }
+  for (const m of mensagens) {
+    for (const b of m.blocos) {
+      if (b.tipo === 'texto') textos.push(b.texto);
+      else if (b.tipo === 'resultado') {
+        textos.push(b.conteudo);
+        resultados.push(nomePorId.get(b.idChamada) ?? 'desconhecida');
+      }
+    }
+  }
+  return { textos, resultadosDeFerramentas: resultados };
 }
 
 /**

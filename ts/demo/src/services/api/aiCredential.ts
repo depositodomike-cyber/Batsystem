@@ -80,6 +80,14 @@ export const PROVEDORES_PADRAO: CatalogProvider[] = [
     ],
   },
   {
+    // Só para o Alfred Free (modelos gratuitos descobertos pelo servidor):
+    // sem modalidade, a chave não entra nas filas de Texto/Imagem/Vídeo.
+    id: "openrouter",
+    name: "OpenRouter (Alfred Free)",
+    modalities: [],
+    models: [],
+  },
+  {
     id: "stability",
     name: "Stability AI (Stable Diffusion)",
     modalities: ["image"],

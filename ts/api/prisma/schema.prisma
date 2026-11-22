@@ -170,6 +170,8 @@ model Empresa {
   conectores             EmpresaConector[]
   mcpApiKeys             McpApiKey[]
   aiUsage                AiUsage[]
+  preferenciasModeloIa   PreferenciaModeloIa[]
+  decisoesModeloIa       DecisaoModeloIa[]
   execucoes              Execucao[]
   aprovacoesAcao         AprovacaoAcao[]
   registrosAuditoria     RegistroAuditoria[]
@@ -196,17 +198,19 @@ model Usuario {
   trialEndsAt   DateTime
   criadoEm      DateTime @default(now())
 
-  empresa   Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
-  squadPins SquadPin[]
-  membros   Membro[]
-  conversas Conversa[]
-  criacoes  Criacao[]
-  aiUsage   AiUsage[]
+  empresa             Empresa              @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  squadPins           SquadPin[]
+  membros             Membro[]
+  conversas           Conversa[]
+  criacoes            Criacao[]
+  aiUsage             AiUsage[]
+  preferenciaModeloIa PreferenciaModeloIa?
+  decisoesModeloIa    DecisaoModeloIa[]
 
   execucoes             Execucao[]
   conectores            EmpresaConector[]
-  aprovacoesSolicitadas AprovacaoAcao[]      @relation("AprovacaoSolicitante")
-  aprovacoesDecididas   AprovacaoAcao[]      @relation("AprovacaoDecisor")
+  aprovacoesSolicitadas AprovacaoAcao[]         @relation("AprovacaoSolicitante")
+  aprovacoesDecididas   AprovacaoAcao[]         @relation("AprovacaoDecisor")
   registrosAuditoria    RegistroAuditoria[]
   dispositivosDesktop   DispositivoDesktop[]
   politicasDesktop      PoliticaDesktop[]
@@ -1601,6 +1605,9 @@ model AiUsage {
   saida     Int
   /// Rótulo de diagnóstico da origem (ex.: "chat", "completar", "web").
   fonte     String?
+  /// Provedor e modelo que atenderam a chamada (nulo nos eventos antigos).
+  provider  String?
+  model     String?
   criadoEm  DateTime @default(now())
 
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
@@ -1609,6 +1616,88 @@ model AiUsage {
   @@index([usuarioId, criadoEm])
   @@index([empresaId])
   @@map("ai_usage")
+}
+
+// ---------- Alfred (roteamento de modelos) ----------
+
+/// Como o usuário quer que os modelos de texto sejam escolhidos.
+enum ModoModeloIa {
+  /// Fila de prioridade de Configurações → IA (comportamento original).
+  fila
+  /// Um modelo cadastrado escolhido no seletor; a fila segue como reserva.
+  manual
+  /// O modelo pago autorizado mais barato que é adequado à tarefa.
+  alfred
+  /// Só modelos verificados como gratuitos; nunca cai para um pago.
+  alfred_free
+}
+
+/// O que o Alfred Free faz quando a pergunta leva dado sensível.
+enum PoliticaSensiveisFree {
+  /// Pergunta ao usuário, a cada pergunta, se pode enviar.
+  perguntar
+  /// Nunca envia (recusa com explicação).
+  bloquear
+  /// Sem checagem: envia tudo aos modelos gratuitos.
+  livre
+}
+
+/// Escolha do seletor de modelo do Topbar, por usuário. Sem linha = `fila`.
+model PreferenciaModeloIa {
+  id            String                @id @default(cuid())
+  usuarioId     String                @unique
+  empresaId     String
+  modo          ModoModeloIa          @default(fila)
+  /// AiConnection escolhida no modo `manual`. Não é FK: se a conexão sumir,
+  /// o modo manual simplesmente cai na fila.
+  connectionId  String?
+  /// Política de dados sensíveis do Alfred Free.
+  freeSensiveis PoliticaSensiveisFree @default(perguntar)
+  atualizadoEm  DateTime              @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@map("preferencias_modelo_ia")
+}
+
+/// Log de decisão do Alfred: uma linha por chamada ao modelo de texto, com a
+/// análise da tarefa, os candidatos (e por que cada um saiu), o modelo usado,
+/// as tentativas de fallback e o custo estimado. Podado após 30 dias.
+model DecisaoModeloIa {
+  id               String       @id @default(cuid())
+  empresaId        String
+  usuarioId        String
+  /// Execução do orquestrador, quando a chamada é um turno dela.
+  execucaoId       String?
+  fonte            String
+  modo             ModoModeloIa
+  /// Saída do analisador de tarefa (determinístico).
+  analise          Json
+  /// Candidatos avaliados: incluídos em ordem e excluídos com o motivo.
+  candidatos       Json
+  /// Falhas de provedor antes do modelo final (fallback).
+  tentativas       Json?
+  provider         String?
+  model            String?
+  /// `ok`, `falhou` ou `bloqueado` (Alfred Free recusou sem chamar ninguém).
+  status           String
+  motivo           String?
+  tokensEntrada    Int          @default(0)
+  tokensSaida      Int          @default(0)
+  /// Custo estimado em USD a partir do preço local; nulo se desconhecido.
+  custoEstimadoUsd Decimal?     @db.Decimal(12, 6)
+  /// De onde veio o preço usado (URL + data) ou "desconhecido".
+  precoFonte       String?
+  gratuito         Boolean      @default(false)
+  criadoEm         DateTime     @default(now())
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, criadoEm])
+  @@index([execucaoId])
+  @@map("decisoes_modelo_ia")
 }
 
 // ---------- Orquestrador ----------
@@ -2035,33 +2124,33 @@ model NonceDesktop {
 
 /// O que o Oracle pode fazer no computador do usuário (SR-02: tudo desligado).
 model PoliticaDesktop {
-  id           String   @id @default(cuid())
-  empresaId    String
-  usuarioId    String
+  id                 String   @id @default(cuid())
+  empresaId          String
+  usuarioId          String
   /// Sobe a cada mudança; o agente rejeita versão menor (SR-27).
-  versao       Int      @default(1)
+  versao             Int      @default(1)
   /// Categorias ligadas: { apps: true, midia: false, ... }.
-  permissoes   Json     @default("{}")
+  permissoes         Json     @default("{}")
   /// Operações moderadas que sempre pedem confirmação.
-  confirmar    String[] @default([])
+  confirmar          String[] @default([])
   /// Ids do inventário autorizados.
-  apps         String[] @default([])
+  apps               String[] @default([])
   /// Ids do inventário cujos títulos de janela podem ser lidos (SR-16).
-  observaveis  String[] @default([])
-  diretorios   String[] @default([])
-  dominios     String[] @default([])
+  observaveis        String[] @default([])
+  diretorios         String[] @default([])
+  dominios           String[] @default([])
   /// Apelidos por app autorizado: { appId: ["zap", ...] } (só resolvem nomes; não ampliam nada).
-  apelidos     Json     @default("{}")
+  apelidos           Json     @default("{}")
   /// Apps (ids do inventário) que o dono aprovou fechar "sem perguntar de novo".
   /// Só vale para fechar_aplicativo; a aprovação continua sendo gravada e
   /// auditada, e o risco segue "alto" para o agente.
   fecharSemPerguntar String[] @default([])
   /// O dono quer o agente iniciando com o Windows (vale após confirmação local, SR-35).
-  autoinicio   Boolean  @default(false)
+  autoinicio         Boolean  @default(false)
   /// Dias de retenção do histórico de operações.
-  retencaoDias Int      @default(90)
-  atualizadoEm DateTime @updatedAt
-  criadoEm     DateTime @default(now())
+  retencaoDias       Int      @default(90)
+  atualizadoEm       DateTime @updatedAt
+  criadoEm           DateTime @default(now())
 
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)

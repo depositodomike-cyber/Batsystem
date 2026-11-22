@@ -108,7 +108,7 @@ export class AudioController {
     }
 
     const userPrompt = buildResumoAudioUser(transcricao, titulosMemoria);
-    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_RESUMO_AUDIO, userPrompt, 16000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_RESUMO_AUDIO, userPrompt, 16000, 'audio');
     const { titulo, resumo } = parseResumoAudio(text);
 
     let salvo = false;

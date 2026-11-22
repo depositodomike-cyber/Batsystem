@@ -1,4 +1,5 @@
 import axios from "@/utils/axios";
+import type { ModeloUsado } from "./aiModo";
 
 // Prompt "Pergunte ao seu Repositório" — chama o backend ts/api (POST /ai/prompt),
 // portado do Oracle/Confi. Três modos: Memória (vault), Web e Auto.
@@ -54,6 +55,8 @@ export interface PromptResposta {
   /** Agente que respondeu; null/ausente = Assistente padrão. */
   agente?: AgenteDaResposta | null;
   arquivos?: ArquivoConversa[];
+  /** Modelo que de fato respondeu (Alfred / seletor do Topbar). */
+  modelo?: ModeloUsado;
 }
 
 export interface PromptParams {
@@ -78,6 +81,8 @@ export interface PromptParams {
    * servidor grava só a resposta, sem repetir a mensagem do usuário.
    */
   respostaAdicional?: boolean;
+  /** Alfred Free (política "perguntar"): o usuário liberou dados sensíveis nesta pergunta. */
+  liberarSensivel?: boolean;
 }
 
 export async function perguntarPromptApi(p: PromptParams): Promise<PromptResposta> {
@@ -95,6 +100,7 @@ export async function perguntarPromptApi(p: PromptParams): Promise<PromptRespost
     if (p.agenteId) fd.append("agenteId", p.agenteId);
     if (p.mencoes?.length) fd.append("mencoes", JSON.stringify(p.mencoes));
     if (p.respostaAdicional) fd.append("respostaAdicional", "1");
+    if (p.liberarSensivel) fd.append("liberarSensivel", "1");
     const { data } = await axios.post<PromptResposta>("/ai/prompt", fd);
     return data;
   }
@@ -109,6 +115,7 @@ export async function perguntarPromptApi(p: PromptParams): Promise<PromptRespost
     ...(p.agenteId ? { agenteId: p.agenteId } : {}),
     ...(p.mencoes?.length ? { mencoes: JSON.stringify(p.mencoes) } : {}),
     ...(p.respostaAdicional ? { respostaAdicional: "1" } : {}),
+    ...(p.liberarSensivel ? { liberarSensivel: "1" } : {}),
   });
   return data;
 }

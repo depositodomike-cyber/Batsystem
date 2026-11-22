@@ -2,6 +2,7 @@
 // porque a mesma conversa é dirigida por DUAS entradas — a barra de prompt do
 // header e o input do próprio painel — e o painel vive fora do header.
 import { createSafeContext } from "@/utils/createSafeContext";
+import type { ModeloUsado } from "@/services/api/aiModo";
 import type {
   AgenteDaResposta,
   ArquivoConversa,
@@ -50,6 +51,13 @@ export interface Turno {
    * são buscadas quando o usuário pede para vê-las.
    */
   execucao?: ExecucaoDoTurno;
+  /** Modelo que de fato respondeu (mostrado discretamente sob a resposta). */
+  modelo?: ModeloUsado;
+  /**
+   * O Alfred Free (política "perguntar") parou antes de enviar: a pergunta
+   * leva dados sensíveis e o usuário decide se envia mesmo assim.
+   */
+  confirmarSensivel?: { motivos: string[] };
 }
 
 export interface ExecucaoDoTurno {
@@ -155,6 +163,11 @@ export interface AssistenteContextValue {
    * Aprova ou nega uma ação de escrita pedida pelo orquestrador. Se era a
    * última pendente, a execução continua no mesmo turno até a resposta.
    */
+  /**
+   * Resposta ao pedido de confirmação do Alfred Free para dados sensíveis:
+   * `true` reenvia a pergunta com a liberação; `false` desiste.
+   */
+  responderSensivel: (enviar: boolean) => Promise<void>;
   decidirAprovacao: (p: {
     execucaoId: string;
     aprovacaoId: string;

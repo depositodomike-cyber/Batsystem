@@ -15,6 +15,7 @@ import { AuditoriaService } from './auditoria.service';
 import { hashEntrada, PoliticaExecucaoService, type Decisao, type Pode } from './politica.service';
 import { systemExecutor } from './prompts';
 import { RevisorSegurancaService, type Parecer } from './revisor.service';
+import type { ModeloUsado } from '@/ai/alfred/tipos';
 
 /** Freios de uma execução. Atingido qualquer um, o próximo turno só responde. */
 export interface Limites {
@@ -119,6 +120,8 @@ export type ResultadoExecutor =
       /** Tokens desta chamada a executar/retomar (não acumulado). */
       usage: LlmUsage;
       limiteAtingido?: LimiteAtingido;
+      /** Modelo que escreveu a resposta final (Alfred: o que de fato atendeu). */
+      modelo?: ModeloUsado;
     }
   | {
       tipo: 'pausa';
@@ -541,8 +544,10 @@ export class ExecutorService {
     const definicoes = this.registro.definicoes(permitidas);
     const fontes = new Map<string, Fonte>(estado.fontes);
     const usadas = new Set(estado.usadas);
+    let ultimoModelo: ModeloUsado | undefined;
     const fim = (resposta: string): ResultadoExecutor => ({
       tipo: 'resposta',
+      ...(ultimoModelo ? { modelo: ultimoModelo } : {}),
       resposta,
       fontes: [...fontes.values()].slice(0, 12),
       ferramentasUsadas: [...new Set([...usadas, ...estado.usadas])],
@@ -583,7 +588,9 @@ export class ExecutorService {
         escolha: estado.limiteAtingido ? 'nenhuma' : 'auto',
         maxTokens: limites.maxTokensTurno,
         fonte: 'orquestrador',
+        execucaoId: exec.execucaoId,
       });
+      if ('modeloUsado' in r && r.modeloUsado) ultimoModelo = r.modeloUsado;
       for (const u of [estado.usage, usageChamada]) {
         u.entrada += r.usage?.entrada ?? 0;
         u.saida += r.usage?.saida ?? 0;

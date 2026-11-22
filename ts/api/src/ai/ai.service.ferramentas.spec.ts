@@ -81,13 +81,20 @@ describe('AiService.completarComFerramentas', () => {
       escolha: 'obrigatoria',
     });
     expect(openai).not.toHaveBeenCalled();
-    expect(r).toEqual({ ...turno, modelo: 'anthropic/claude-x' });
+    expect(r).toEqual({
+      ...turno,
+      modelo: 'anthropic/claude-x',
+      // Sem o Alfred injetado, o modo é a fila de sempre.
+      modeloUsado: { provider: 'anthropic', model: 'claude-x', modo: 'fila', gratuito: false },
+    });
     expect(uso.registrar).toHaveBeenCalledWith({
       empresaId: 'e1',
       usuarioId: 'u1',
       entrada: 100,
       saida: 20,
       fonte: 'ferramentas',
+      provider: 'anthropic',
+      model: 'claude-x',
     });
   });
 

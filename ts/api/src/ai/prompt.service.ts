@@ -23,6 +23,7 @@ import { RepositorioOrgService } from '@/repositorio-org/repositorio-org.service
 import { ConversasService } from '@/conversas/conversas.service';
 import { PerfilService, PASTA_PERFIL } from '@/perfil/perfil.service';
 import type { AuthenticatedUser } from '@/auth/jwt.strategy';
+import type { ModeloUsado } from './alfred/tipos';
 
 export interface UploadedFileLike {
   originalname: string;
@@ -56,6 +57,8 @@ export interface PromptResposta {
   agente: AgenteDoTurno | null;
   /** Arquivos gerados nesta resposta — pertencem à conversa. */
   arquivos: ArquivoConversa[];
+  /** Modelo que de fato respondeu (Alfred / seletor do Topbar). */
+  modelo?: ModeloUsado;
 }
 
 /**
@@ -192,7 +195,7 @@ export class PromptService {
     // Modo Web: busca na internet com fontes citadas. Anexo é ignorado no Web
     // (igual ao Confi).
     if (modo === 'web') {
-      const { text, fontes, truncated } = await this.ai.completarWeb(
+      const { text, fontes, truncated, modelo } = await this.ai.completarWeb(
         user.empresaId,
         user.id,
         comAgente(SYSTEM_WEB),
@@ -221,6 +224,7 @@ export class PromptService {
         arquivos: separado.arquivos,
         mencoes,
         respostaAdicional,
+        modelo,
       });
       return {
         tipo: 'resposta',
@@ -230,6 +234,7 @@ export class PromptService {
         ...salvo,
         agente,
         arquivos: separado.arquivos,
+        ...(modelo ? { modelo } : {}),
       };
     }
 
@@ -261,12 +266,13 @@ export class PromptService {
       historico,
     });
 
-    const { text, truncated } = await this.ai.completar(
+    const { text, truncated, modelo } = await this.ai.completar(
       user.empresaId,
       user.id,
       comAgente(SYSTEM_VAULT),
       userPrompt,
       4000,
+      'prompt',
     );
 
     const { resposta: limpa, fontes: citadas } = extrairFontesVault(text);
@@ -292,6 +298,7 @@ export class PromptService {
       arquivos,
       mencoes,
       respostaAdicional,
+      modelo,
     });
     return {
       tipo: 'resposta',
@@ -301,6 +308,7 @@ export class PromptService {
       ...salvo,
       agente,
       arquivos,
+      ...(modelo ? { modelo } : {}),
     };
   }
 
@@ -367,6 +375,7 @@ export class PromptService {
     arquivos: ArquivoConversa[];
     mencoes: MencaoAgente[];
     respostaAdicional: boolean;
+    modelo?: ModeloUsado;
   }): Promise<{ conversaId?: string; mensagemId?: string }> {
     try {
       const { conversaId, nova, mensagemId } = await this.conversas.persistPromptTurn({
@@ -383,6 +392,7 @@ export class PromptService {
         arquivos: params.arquivos,
         mencoes: params.mencoes,
         respostaAdicional: params.respostaAdicional,
+        ...(params.modelo ? { modelo: params.modelo } : {}),
       });
       if (nova) this.refinarTitulo(params.user, conversaId, params.pergunta, params.resposta);
       return { conversaId, mensagemId };

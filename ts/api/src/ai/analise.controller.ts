@@ -177,6 +177,7 @@ export class AnaliseController {
       SYSTEM_ANALISE,
       userPrompt,
       16000,
+      'analise',
     );
     let analise = text.trim();
     if (truncated) {

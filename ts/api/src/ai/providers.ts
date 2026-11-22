@@ -1,6 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { AiProvider } from '@prisma/client';
+import type { ProvedorLlm } from './alfred/tipos';
+import { descobertaOpenRouter } from './alfred/openrouter-descoberta';
 import { sanitizarUnicode } from './texto-seguro';
 import {
   escolhaAnthropic,
@@ -415,10 +417,25 @@ export function respostaWebOpenAi(res: OpenAI.Responses.Response): LlmWebResult 
 }
 
 class OpenAiProvider implements LlmProvider {
+  /** Cliente do SDK (o OpenRouter troca a baseURL). */
+  protected cliente(apiKey: string): OpenAI {
+    return new OpenAI({ apiKey });
+  }
+
+  /**
+   * Campos extras do corpo e checagens antes de qualquer request. A OpenAI não
+   * tem; o OpenRouter usa para a trava de gratuitos.
+   */
+  protected extras(_model: string): Record<string, unknown> {
+    return {};
+  }
+
   async *streamChat(params: LlmStreamParams) {
     const { apiKey, model, system, messages, onUsage } = sanear(params);
-    const client = new OpenAI({ apiKey });
+    const extras = this.extras(model);
+    const client = this.cliente(apiKey);
     const stream = await client.chat.completions.create({
+      ...extras,
       model,
       stream: true,
       // Pede o bloco de usage no chunk final (senão o SDK não o inclui em stream).
@@ -444,8 +461,10 @@ class OpenAiProvider implements LlmProvider {
 
   async complete(params: LlmCompleteParams): Promise<LlmCompleteResult> {
     const { apiKey, model, system, user, maxTokens } = sanear(params);
-    const client = new OpenAI({ apiKey });
+    const extras = this.extras(model);
+    const client = this.cliente(apiKey);
     const res = await client.chat.completions.create({
+      ...extras,
       model,
       max_tokens: maxTokens,
       messages: [
@@ -465,8 +484,10 @@ class OpenAiProvider implements LlmProvider {
 
   async completeWithTools(params: LlmToolsParams): Promise<LlmToolsResult> {
     const { apiKey, model, system, mensagens, ferramentas, maxTokens } = params;
-    const client = new OpenAI({ apiKey });
+    const extras = this.extras(model);
+    const client = this.cliente(apiKey);
     const res = await client.chat.completions.create({
+      ...extras,
       model,
       max_tokens: maxTokens,
       messages: mensagensOpenAi(system, mensagens),
@@ -534,12 +555,66 @@ class OpenAiProvider implements LlmProvider {
   }
 }
 
-const PROVIDERS: Record<AiProvider, LlmProvider> = {
+// ---------- OpenRouter (só Alfred Free) ----------
+
+export const URL_OPENROUTER = 'https://openrouter.ai/api/v1';
+
+/** O modelo pedido não é um gratuito verificado: a chamada nem sai. */
+export class ModeloNaoGratuitoError extends Error {
+  constructor(model: string) {
+    super(`Bloqueado: "${model}" não é um modelo gratuito verificado do OpenRouter.`);
+    this.name = 'ModeloNaoGratuitoError';
+  }
+}
+
+/**
+ * O OpenRouter entra no Oracle SÓ para o Alfred Free. Por isso a trava fica
+ * no próprio provedor, antes de qualquer request:
+ *  1. o id precisa terminar em `:free` e estar na última lista verificada
+ *     pela descoberta (preços todos zero na API do OpenRouter);
+ *  2. o corpo leva `provider.max_price` zerado, para o próprio OpenRouter
+ *     recusar rotear para um endpoint pago.
+ * Mesmo que um id pago chegue aqui por engano, nada é enviado.
+ */
+class OpenRouterProvider extends OpenAiProvider {
+  protected cliente(apiKey: string): OpenAI {
+    return new OpenAI({ apiKey, baseURL: URL_OPENROUTER });
+  }
+
+  protected extras(model: string): Record<string, unknown> {
+    if (!model.endsWith(':free') || !descobertaOpenRouter.ehGratuitoVerificado(model)) {
+      throw new ModeloNaoGratuitoError(model);
+    }
+    return { provider: { max_price: { prompt: 0, completion: 0, request: 0, image: 0 } } };
+  }
+
+  /** A busca do OpenRouter (`:online`) é paga: não existe no Alfred Free. */
+  async completeWeb(): Promise<LlmWebResult> {
+    throw new Error('Busca na web não está disponível no Alfred Free.');
+  }
+
+  async validateKey(apiKey: string): Promise<KeyCheck> {
+    try {
+      const res = await fetch(`${URL_OPENROUTER}/key`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(CHECAGEM.timeout),
+      });
+      if (res.ok) return { status: 'valida' };
+      if (res.status === 401) return { status: 'invalida', detalhe: 'chave recusada (401)' };
+      return { status: 'indeterminada', detalhe: `HTTP ${res.status}` };
+    } catch (err) {
+      return { status: 'indeterminada', detalhe: err instanceof Error ? err.message : String(err) };
+    }
+  }
+}
+
+const PROVIDERS: Record<ProvedorLlm, LlmProvider> = {
   anthropic: new AnthropicProvider(),
   openai: new OpenAiProvider(),
+  openrouter: new OpenRouterProvider(),
 };
 
-export function getProvider(provider: AiProvider): LlmProvider {
+export function getProvider(provider: ProvedorLlm): LlmProvider {
   return PROVIDERS[provider];
 }
 

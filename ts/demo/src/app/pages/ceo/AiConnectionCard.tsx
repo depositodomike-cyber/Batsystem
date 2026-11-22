@@ -235,6 +235,8 @@ function rotuloModalidades(
   providerId: string,
 ): string {
   const servidas = providers.find((p) => p.id === providerId)?.modalities ?? [];
+  // OpenRouter não entra nas filas: a chave serve só ao Alfred Free.
+  if (providerId === "openrouter") return "Alfred Free (modelos gratuitos)";
   return listar(
     MODALITIES.filter((m) => servidas.includes(m.id)).map((m) => m.label),
   );

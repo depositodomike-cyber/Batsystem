@@ -12,6 +12,7 @@ import { Button } from "@/components/ui";
 import { Notifications } from "@/components/template/Notifications";
 import { TokenUsage } from "@/components/template/TokenUsage";
 import { PromptBar } from "@/components/template/PromptBar";
+import { ModeloSelect } from "@/components/template/ModeloSelect";
 import { SidebarToggleBtn } from "@/components/shared/SidebarToggleBtn";
 import { Profile } from "../Profile";
 import { useThemeContext } from "@/app/contexts/theme/context";
@@ -57,20 +58,28 @@ export function Header() {
         cardSkin === "bordered" ? "dark:bg-dark-900/80" : "dark:bg-dark-700/80",
       )}
     >
-      <div className="contents xl:hidden">
+      <div className="contents">
         <SidebarToggleBtn />
       </div>
 
+      {/* Só o ícone: fundo vermelho translúcido e ícone em vermelho vivo. */}
       <Button
         onClick={() => open("upload")}
         color="primary"
+        variant="soft"
+        isIcon
         title="Upload"
         aria-label="Upload"
-        className="h-9 shrink-0 gap-1.5 px-2.5 text-xs-plus sm:px-3"
+        className="bg-primary-500/15 text-primary-500 hover:bg-primary-500/25 focus:bg-primary-500/25 active:bg-primary-500/30 dark:bg-primary-500/15 dark:text-primary-400 dark:hover:bg-primary-500/25 dark:focus:bg-primary-500/25 dark:active:bg-primary-500/30 size-9 shrink-0"
       >
-        <ArrowUpTrayIcon className="size-4 stroke-[1.5]" />
-        <span className="hidden sm:inline">Upload</span>
+        <ArrowUpTrayIcon className="size-5 stroke-2" />
       </Button>
+
+      {/* Seletor de modelo (Alfred, Alfred Free e os modelos cadastrados),
+          à esquerda da barra de pesquisa. */}
+      <div className="hidden lg:block">
+        <ModeloSelect />
+      </div>
 
       <div className="min-w-0 flex-1">
         <div className="hidden lg:block">

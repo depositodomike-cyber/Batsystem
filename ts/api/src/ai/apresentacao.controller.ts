@@ -223,7 +223,7 @@ export class ApresentacaoController {
         titulosVault,
       });
 
-    const { text } = await this.ai.completar(user.empresaId, user.id, system, userPrompt, 8000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, system, userPrompt, 8000, 'apresentacao');
     return { formato, roteiro: parseRoteiro(text, formato), fontesUsadas };
   }
 

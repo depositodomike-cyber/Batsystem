@@ -50,7 +50,7 @@ export class GeradoresTextoService {
     const userPrompt =
       designBrief(parseDesign(p.design)) +
       buildMelhorarUser(texto, (p.instrucoes || '').trim(), titulosVault);
-    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_MELHORAR, userPrompt, 4000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_MELHORAR, userPrompt, 4000, 'melhorar');
     return parseMelhorado(text, texto);
   }
 
@@ -91,7 +91,7 @@ export class GeradoresTextoService {
         titulosMemoria,
         titulosVault,
       });
-    const { text } = await this.ai.completar(user.empresaId, user.id, system, userPrompt, 8000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, system, userPrompt, 8000, 'ata');
     return { ...parseAta(text), memoria: p.memoria };
   }
 
@@ -143,7 +143,7 @@ export class GeradoresTextoService {
         anterior: p.anterior ?? null,
         titulosVault,
       });
-    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_ARTIGO, userPrompt, 6000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_ARTIGO, userPrompt, 6000, 'artigo');
     return parseArtigo(text, tema);
   }
 }

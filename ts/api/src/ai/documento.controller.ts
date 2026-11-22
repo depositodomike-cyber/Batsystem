@@ -101,7 +101,7 @@ export class DocumentoController {
     }
 
     const userPrompt = buildDocumentoUser(texto, titulosMemoria, titulosVault);
-    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_DOCUMENTO, userPrompt, 8000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_DOCUMENTO, userPrompt, 8000, 'documento');
     const { titulo, conteudo, resumo } = parseDocumento(text);
 
     let salvo = false;

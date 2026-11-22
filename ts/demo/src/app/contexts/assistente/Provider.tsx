@@ -44,6 +44,7 @@ import {
   type ExecucaoAberta,
   type OrquestrarCallbacks,
 } from "@/services/api/orquestrador";
+import { bloqueioDoErro } from "@/services/api/aiModo";
 import { coletarReferencia } from "@/services/referencia";
 import { marcarBuscaMemoria } from "@/utils/memoriaBusca";
 import { useConversasContext } from "@/app/contexts/conversas/context";
@@ -61,6 +62,12 @@ import {
 import { turnosDeMensagens } from "./turnos";
 
 // ----------------------------------------------------------------------
+
+/** O Alfred Free pediu confirmação para dados sensíveis: marca o turno. */
+function pedidoDeConfirmacao(e: unknown): Pick<Turno, "confirmarSensivel"> {
+  const b = bloqueioDoErro(e);
+  return b.codigo === "confirmar_sensivel" ? { confirmarSensivel: { motivos: b.motivos } } : {};
+}
 
 function msgErro(e: unknown, fallback: string): string {
   if (typeof e === "string") return e;
@@ -137,6 +144,18 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
   // não o persiste, então ele é reenviado como `referencia` em cada turno.
   // Ref e não state: não aparece na tela e não deve causar re-render.
   const contextoRef = useRef<string | null>(null);
+  /**
+   * Último envio (sem a conversa): o Alfred Free na política "perguntar" pode
+   * pedir confirmação para dados sensíveis, e confirmar reenvia exatamente
+   * esta pergunta, agora com a liberação.
+   */
+  const ultimoEnvioRef = useRef<{
+    pergunta: string;
+    modo: ModoBusca;
+    arquivo?: File | null;
+    origem?: OrigemPedido;
+    alternativas?: string[];
+  } | null>(null);
   const referenciaDoTurno = () =>
     [contextoRef.current, coletarReferencia()].filter(Boolean).join("\n\n") ||
     undefined;
@@ -213,6 +232,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       conversaId: string | null;
       origem?: OrigemPedido;
       alternativas?: string[];
+      liberarSensivel?: boolean;
     }): Promise<{ resultado: PerguntarResult; conversaId?: string } | null> => {
       // O turno é trocado por cópias a cada evento; `atual` é a versão que
       // está na tela, para o próximo `map` achá-la pela identidade.
@@ -233,6 +253,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
             repositorioId,
             origem: p.origem,
             alternativas: p.alternativas,
+            liberarSensivel: p.liberarSensivel,
           },
           {
             onRota: (rota) => {
@@ -263,6 +284,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
           fontes: r.fontes,
           origem: r.origem,
           mensagemId: r.mensagemId,
+          modelo: r.modelo,
           ...(r.execucaoId
             ? { execucao: { etapas: atual.execucao?.etapas ?? [], id: r.execucaoId } }
             : {}),
@@ -274,7 +296,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         if (e instanceof OrquestradorIndisponivel) return null;
         const erro = msgErro(e, "Erro na busca.");
-        trocar({ ...atual, pendente: false, resposta: `⚠️ ${erro}` });
+        trocar({ ...atual, pendente: false, resposta: `⚠️ ${erro}`, ...pedidoDeConfirmacao(e) });
         return { resultado: { ok: false, erro } };
       }
     },
@@ -296,8 +318,16 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       arquivo?: File | null;
       origem?: OrigemPedido;
       alternativas?: string[];
+      liberarSensivel?: boolean;
     }): Promise<PerguntarResult> => {
       const { pergunta, modo, base } = p;
+      ultimoEnvioRef.current = {
+        pergunta,
+        modo,
+        arquivo: p.arquivo,
+        origem: p.origem,
+        alternativas: p.alternativas,
+      };
       const agentes = encontrarMencoes(pergunta);
       const mencoes: MencaoAgente[] = agentes.map((a) => ({
         id: a.id,
@@ -345,6 +375,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
                 conversaId: cid,
                 origem: p.origem,
                 alternativas: p.alternativas,
+                liberarSensivel: p.liberarSensivel,
               })
             : null;
         if (orquestrado) {
@@ -366,6 +397,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
               mencoes: i === 0 ? mencoes : undefined,
               // Sem conversa gravada (falhou a 1ª), cada um grava a sua.
               respostaAdicional: i > 0 && !!cid,
+              liberarSensivel: p.liberarSensivel,
             });
             if (r.conversaId) {
               cid = r.conversaId;
@@ -380,6 +412,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
               agente: r.agente ?? pendente.agente ?? null,
               arquivos: r.arquivos ?? [],
               mensagemId: r.mensagemId,
+              modelo: r.modelo,
             };
             setConversa((c) => c.map((t) => (t === pendente ? pronto : t)));
             pendentes[i] = pronto;
@@ -390,6 +423,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
               ...pendente,
               pendente: false,
               resposta: `⚠️ ${erro}`,
+              ...pedidoDeConfirmacao(e),
             };
             setConversa((c) => c.map((t) => (t === pendente ? falha : t)));
             pendentes[i] = falha;
@@ -453,6 +487,54 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       }
     },
     [loading, responder],
+  );
+
+  /**
+   * Resposta do usuário ao pedido de confirmação do Alfred Free (dados
+   * sensíveis): enviar reenvia a mesma pergunta COM a liberação; não enviar
+   * só fecha o pedido. Vale apenas para a pergunta mais recente.
+   */
+  const responderSensivel = useCallback(
+    async (enviar: boolean) => {
+      let idx = -1;
+      for (let i = conversa.length - 1; i >= 0; i--) {
+        if (conversa[i].confirmarSensivel) {
+          idx = i;
+          break;
+        }
+      }
+      if (idx < 0 || loading) return;
+      let ini = idx;
+      while (ini > 0 && conversa[ini].continuacao) ini--;
+      const ehUltima = conversa.slice(ini + 1).every((t) => t.continuacao);
+      const ultimo = ultimoEnvioRef.current;
+      if (!enviar || !ultimo || !ehUltima) {
+        setConversa((c) =>
+          c.map((t) =>
+            t.confirmarSensivel
+              ? {
+                  ...t,
+                  confirmarSensivel: undefined,
+                  resposta: "⚠️ Não enviado: a pergunta tinha dados sensíveis.",
+                }
+              : t,
+          ),
+        );
+        return;
+      }
+      setLoading(true);
+      try {
+        await responder({
+          ...ultimo,
+          base: conversa.slice(0, ini),
+          conversaIdBase: conversaId,
+          liberarSensivel: true,
+        });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [conversa, conversaId, loading, responder],
   );
 
   const continuar = useCallback(
@@ -734,6 +816,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       anunciar,
       abrirConversa,
       decidirAprovacao,
+      responderSensivel,
       abertas,
       abrirExecucao,
       descartarExecucao,
@@ -760,6 +843,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
       anunciar,
       abrirConversa,
       decidirAprovacao,
+      responderSensivel,
       abertas,
       abrirExecucao,
       descartarExecucao,

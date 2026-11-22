@@ -12,6 +12,7 @@ import { SalvarNaMemoriaButton } from "@/app/pages/ceo/SalvarNaMemoria";
 import { PASTA_MEMORIA } from "@/app/pages/ceo/memoria-pastas";
 import { gerarTranscricaoApi } from "@/services/api/transcricao";
 import { semConexoesVault } from "@/utils/semConexoesVault";
+import { nomeDoModelo, ROTULO_MODO, type ModeloUsado } from "@/services/api/aiModo";
 
 // ----------------------------------------------------------------------
 // Ações rápidas sob cada resposta do Assistente: copiar, salvar como nota no
@@ -55,12 +56,23 @@ async function copiarTexto(texto: string): Promise<boolean> {
 const BOTAO =
   "dark:text-dark-300 dark:hover:bg-dark-600 dark:hover:text-dark-100 inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50";
 
+/** "Alfred · Claude Haiku 4.5": só o nome nos modos manuais. */
+function rotuloDoModelo(m: ModeloUsado): string {
+  const nome = nomeDoModelo(m.provider, m.model);
+  return m.modo === "alfred" || m.modo === "alfred_free"
+    ? `${ROTULO_MODO[m.modo]} · ${nome}`
+    : nome;
+}
+
 export function AcoesResposta({
   pergunta,
   resposta,
+  modelo,
 }: {
   pergunta: string;
   resposta: string;
+  /** Modelo que de fato respondeu — mostrado discretamente no fim da linha. */
+  modelo?: ModeloUsado;
 }) {
   const [copiado, setCopiado] = useState(false);
   const [gerandoAta, setGerandoAta] = useState(false);
@@ -119,6 +131,14 @@ export function AcoesResposta({
         <DocumentTextIcon className="size-3.5" />
         {gerandoAta ? "Gerando ata…" : "Transformar em ata"}
       </button>
+      {modelo && (
+        <span
+          className="dark:text-dark-300 ms-auto truncate ps-2 text-xs text-gray-400"
+          title={`Respondido por ${modelo.provider}/${modelo.model}${modelo.gratuito ? " (gratuito)" : ""}`}
+        >
+          via {rotuloDoModelo(modelo)}
+        </span>
+      )}
     </div>
   );
 }

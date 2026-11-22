@@ -152,6 +152,16 @@ function montarCatalogoUnificado(): CatalogProvider[] {
   for (const p of PROVIDER_CATALOG) {
     upsert(p.id, p.name, 'text', p.models);
   }
+  // OpenRouter: chave só para o Alfred Free. Sem modelos fixos — os gratuitos
+  // são descobertos em runtime — e por isso nenhum modelo do OpenRouter pode
+  // entrar na fila de texto (isKnownModelFor sempre falha para ele).
+  // Sem modalidade: a chave não aparece nos painéis das filas, só no Alfred.
+  byId.set('openrouter', {
+    id: 'openrouter',
+    name: 'OpenRouter (Alfred Free)',
+    modalities: [],
+    models: [],
+  });
   for (const p of MEDIA_CATALOG.image) {
     upsert(p.id, p.name, 'image', p.models);
   }
@@ -169,11 +179,21 @@ export function isKnownProvider(provider: string): boolean {
   return UNIFIED_CATALOG.some((p) => p.id === provider);
 }
 
-/** Anthropic e OpenAI têm validateKey no SDK; os demais só checam formato. */
+/**
+ * Provedores LLM que podem estar na FILA de texto (Anthropic e OpenAI). O
+ * OpenRouter fica de fora de propósito: ele só é usado pelo Alfred Free.
+ */
 export function isLlmProvider(
   provider: string,
 ): provider is 'anthropic' | 'openai' {
   return provider === 'anthropic' || provider === 'openai';
+}
+
+/** Provedores cuja chave é conferida junto ao provedor no cadastro. */
+export function validaChaveNoProvedor(
+  provider: string,
+): provider is 'anthropic' | 'openai' | 'openrouter' {
+  return isLlmProvider(provider) || provider === 'openrouter';
 }
 
 export function providerName(provider: string): string {

@@ -151,7 +151,7 @@ export class VideoController {
       `## TEMA\n${tema}\n` +
       (contexto ? `\n## CONTEXTO\n${contexto}\n` : '') +
       `\nEscreva agora o texto falado (apenas o texto).`;
-    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_ROTEIRO_VIDEO, userPrompt, 1500);
+    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_ROTEIRO_VIDEO, userPrompt, 1500, 'video-roteiro');
     return { script: text.trim() };
   }
 

@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -88,4 +89,12 @@ export class OrquestrarDto {
   @IsString({ each: true })
   @MaxLength(500, { each: true })
   alternativas?: string[];
+
+  /**
+   * Alfred Free com a política "perguntar": o usuário confirmou que ESTA
+   * pergunta pode levar dados sensíveis aos modelos gratuitos.
+   */
+  @IsOptional()
+  @IsBoolean()
+  liberarSensivel?: boolean;
 }

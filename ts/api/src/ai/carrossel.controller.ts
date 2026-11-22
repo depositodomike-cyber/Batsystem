@@ -105,7 +105,7 @@ export class CarrosselController {
         titulosVault,
       });
 
-    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_CARROSSEL, userPrompt, 8000);
+    const { text } = await this.ai.completar(user.empresaId, user.id, SYSTEM_CARROSSEL, userPrompt, 8000, 'carrossel');
     return parseCarrossel(text, tema);
   }
 }

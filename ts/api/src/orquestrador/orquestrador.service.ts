@@ -33,9 +33,14 @@ import { RevisorSegurancaService, type Parecer } from './revisor.service';
 import { RegistroFerramentasService } from './ferramentas/registro.service';
 import { PoliticaExecucaoService } from './politica.service';
 import { ComandosDesktopService, type DecisaoComando } from '@/desktop/comandos.service';
+import type { ModeloUsado } from '@/ai/alfred/tipos';
+import { comLiberacao } from '@/ai/alfred/liberacao';
+import { detalhesDoBloqueio } from '@/ai/alfred/alfred.service';
 
 export interface PedidoOrquestrador {
   user: AuthenticatedUser;
+  /** Alfred Free: o usuário liberou dados sensíveis para ESTA pergunta. */
+  liberarSensivel?: boolean;
   texto: string;
   modo?: ModoBusca;
   historico: HistoricoTurno[];
@@ -87,8 +92,11 @@ export type EventoOrquestrador =
       conversaId?: string;
       mensagemId?: string;
       execucaoId?: string;
+      /** Modelo que de fato respondeu (mostrado discretamente no chat). */
+      modelo?: ModeloUsado;
     }
-  | { type: 'error'; message: string };
+  /** `codigo`/`motivos` só vêm quando o Alfred Free recusou (ver AlfredBloqueadoException). */
+  | { type: 'error'; message: string; codigo?: string; motivos?: string[] };
 
 type Emitir = (e: EventoOrquestrador) => void;
 
@@ -97,6 +105,8 @@ interface PedidoSalvo {
   conversaId?: string;
   modo?: ModoBusca;
   agentesSistema?: string[] | null;
+  /** A liberação de dados sensíveis vale também ao retomar após aprovação. */
+  liberarSensivel?: boolean;
 }
 
 /** Conteúdo de `Execucao.estado` enquanto a execução está pausada. */
@@ -285,6 +295,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
         origem: r.origem,
         conversaId: r.conversaId,
         mensagemId: r.mensagemId,
+        ...(r.modelo ? { modelo: r.modelo } : {}),
       });
       return;
     }
@@ -337,6 +348,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
       conversaId: p.conversaId,
       modo: p.modo,
       agentesSistema: p.agentesSistema ?? null,
+      ...(p.liberarSensivel ? { liberarSensivel: true } : {}),
     };
     const tokens: LlmUsage = { entrada: usageRota?.entrada ?? 0, saida: usageRota?.saida ?? 0 };
     try {
@@ -522,9 +534,14 @@ export class OrquestradorService implements OnApplicationBootstrap {
         aoEtapa: (etapa: EtapaEvento) => emitir({ type: 'etapa', etapa }),
         aoCheckpoint: this.checkpoint(execucao.id, salvo.pedido, tokens),
       };
-      const r = salvo.executor.pendente
-        ? await this.executor.retomar({ ...comum, decisoes: await this.decisoesAposQueda(salvo.executor) })
-        : await this.executor.continuar(comum);
+      const decisoesQueda = salvo.executor.pendente
+        ? await this.decisoesAposQueda(salvo.executor)
+        : undefined;
+      const r = await comLiberacao(salvo.pedido.liberarSensivel === true, () =>
+        decisoesQueda
+          ? this.executor.retomar({ ...comum, decisoes: decisoesQueda })
+          : this.executor.continuar(comum),
+      );
       await this.desfecho(
         { id: execucao.id, pedido: execucao.pedido, repositorioId: execucao.repositorioId },
         user,
@@ -827,7 +844,8 @@ export class OrquestradorService implements OnApplicationBootstrap {
             },
           ]),
       );
-      const r = await this.executor.retomar({
+      const pedidoSalvo = salvo.pedido;
+      const r = await comLiberacao(pedidoSalvo.liberarSensivel === true, () => this.executor.retomar({
         execucaoId: execucao.id,
         pedido: execucao.pedido,
         // Escopo da execução, não da requisição: trocar de organização entre
@@ -843,8 +861,8 @@ export class OrquestradorService implements OnApplicationBootstrap {
         estado: salvo.executor,
         decisoes,
         aoEtapa: (etapa) => emitir({ type: 'etapa', etapa }),
-        aoCheckpoint: this.checkpoint(execucao.id, salvo.pedido, tokens),
-      });
+        aoCheckpoint: this.checkpoint(execucao.id, pedidoSalvo, tokens),
+      }));
       await this.desfecho(
         { id: execucao.id, pedido: execucao.pedido, repositorioId: execucao.repositorioId },
         user,
@@ -918,6 +936,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
       r.fontes,
       origem,
       execucao.id,
+      r.modelo,
     );
     await this.prisma.execucao.update({
       where: { id: execucao.id },
@@ -946,6 +965,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
       conversaId: salvo.conversaId,
       mensagemId: salvo.mensagemId,
       execucaoId: execucao.id,
+      ...(r.modelo ? { modelo: r.modelo } : {}),
     });
   }
 
@@ -977,7 +997,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
       evento: 'execucao.falhou',
       detalhes: { erro: mensagem },
     });
-    emitir({ type: 'error', message: mensagem });
+    emitir({ type: 'error', message: mensagem, ...detalhesDoBloqueio(err) });
   }
 
   /** Mesmo formato de gravação do Assistente, com o id da execução no meta. */
@@ -990,6 +1010,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
     fontes: Fonte[],
     origem: 'vault' | 'web',
     execucaoId: string | null,
+    modelo?: ModeloUsado,
   ): Promise<{ conversaId?: string; mensagemId?: string }> {
     try {
       const r = await this.conversas.persistPromptTurn({
@@ -1004,6 +1025,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
         origemResposta: origem,
         agente: null,
         ...(execucaoId ? { execucaoId } : {}),
+        ...(modelo ? { modelo } : {}),
       });
       // Conversa nova: mesmo título resumido que o caminho direto ganha.
       if (r.nova) this.prompt.refinarTitulo(user, r.conversaId, pergunta, resposta);

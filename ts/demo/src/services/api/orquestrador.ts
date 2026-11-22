@@ -21,6 +21,7 @@ import { repositorioPastaAtivo } from "@/app/pages/ceo/memoria-inventario";
 import { organizacaoAtivaId } from "@/app/pages/ceo/repositorio-org/escopo";
 import { AGENTES_SISTEMA_VISIVEIS } from "@/app/data/agentesVisiveis";
 import type { Fonte, HistoricoTurno, ModoBusca } from "./prompt";
+import { ErroIa, type ModeloUsado } from "./aiModo";
 
 export type StatusEtapa =
   | "executando"
@@ -73,6 +74,8 @@ export interface RespostaOrquestrador {
   mensagemId?: string;
   /** Presente quando o pedido virou uma execução em etapas. */
   execucaoId?: string;
+  /** Modelo que de fato respondeu (Alfred / seletor do Topbar). */
+  modelo?: ModeloUsado;
 }
 
 /** A execução parou esperando aprovação. */
@@ -105,6 +108,8 @@ export interface OrquestrarParams {
   origem?: OrigemPedido;
   /** Outras transcrições do ditado: o servidor corrige nomes de apps com elas. */
   alternativas?: string[];
+  /** Alfred Free (política "perguntar"): o usuário liberou dados sensíveis nesta pergunta. */
+  liberarSensivel?: boolean;
 }
 
 export type OrigemPedido = "texto" | "voz" | "voz_ativacao";
@@ -206,7 +211,11 @@ async function lerEventos(res: Response, cb: OrquestrarCallbacks): Promise<Desfe
           };
           break;
         case "error":
-          throw new Error((evt.message as string) || "Erro ao gerar resposta.");
+          throw new ErroIa(
+            (evt.message as string) || "Erro ao gerar resposta.",
+            typeof evt.codigo === "string" ? evt.codigo : undefined,
+            Array.isArray(evt.motivos) ? (evt.motivos as string[]) : [],
+          );
       }
     }
   }
@@ -233,6 +242,7 @@ export async function orquestrarApi(
       ...(p.repositorioId ? { repositorioId: p.repositorioId } : {}),
       ...(p.origem ? { origem: p.origem } : {}),
       ...(p.alternativas?.length ? { alternativas: p.alternativas.slice(0, 5) } : {}),
+      ...(p.liberarSensivel ? { liberarSensivel: true } : {}),
       // O orquestrador só oferece os agentes do sistema que a interface
       // exibe — sem isto ele consultaria especialistas ocultos.
       ...(AGENTES_SISTEMA_VISIVEIS ? { agentesSistema: AGENTES_SISTEMA_VISIVEIS } : {}),

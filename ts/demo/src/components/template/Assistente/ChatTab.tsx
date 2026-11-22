@@ -20,6 +20,7 @@ import { ArquivoCard } from "./ArquivoCard";
 import { EtapasExecucao } from "./EtapasExecucao";
 import { AprovacaoCard } from "./AprovacaoCard";
 import { AcoesResposta } from "./AcoesResposta";
+import { ConfirmacaoSensivel } from "./ConfirmacaoSensivel";
 
 // ----------------------------------------------------------------------
 
@@ -54,7 +55,7 @@ function PerguntaComMencoes({
 
 export function ChatTab() {
   const { t } = useTranslation();
-  const { conversa, loading, expandido, decidirAprovacao } = useAssistente();
+  const { conversa, loading, expandido, decidirAprovacao, responderSensivel } = useAssistente();
   const { porId, todos } = useAgentes();
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -156,7 +157,11 @@ export function ChatTab() {
                     {t("chrome.assistantThinking")}
                   </p>
                 ) : (
-                  turno.resposta && <MarkdownView>{semConexoesVault(turno.resposta)}</MarkdownView>
+                  // Com o pedido de confirmação na tela, o texto do bloqueio seria repetido.
+                  turno.resposta &&
+                  !turno.confirmarSensivel && (
+                    <MarkdownView>{semConexoesVault(turno.resposta)}</MarkdownView>
+                  )
                 )}
               </div>
               {!turno.pendente &&
@@ -168,9 +173,20 @@ export function ChatTab() {
                     geradoPor={arquivo.geradoPor?.titulo ?? turno.agente?.titulo}
                   />
                 ))}
+              {!turno.pendente && turno.confirmarSensivel && (
+                <ConfirmacaoSensivel
+                  motivos={turno.confirmarSensivel.motivos}
+                  bloqueado={loading}
+                  onResponder={(enviar) => void responderSensivel(enviar)}
+                />
+              )}
               {!turno.pendente && <Fontes fontes={turno.fontes} />}
               {!turno.pendente && turno.resposta && !turno.resposta.startsWith("⚠️") && (
-                <AcoesResposta pergunta={turno.pergunta} resposta={turno.resposta} />
+                <AcoesResposta
+                  pergunta={turno.pergunta}
+                  resposta={turno.resposta}
+                  modelo={turno.modelo}
+                />
               )}
             </div>
           );

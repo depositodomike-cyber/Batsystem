@@ -47,6 +47,9 @@ export class UsoTokensService {
     entrada?: number;
     saida?: number;
     fonte?: string;
+    /** Provedor e modelo que atenderam (Alfred). */
+    provider?: string;
+    model?: string;
   }): void {
     const entrada = Math.max(0, Math.round(Number(evento.entrada) || 0));
     const saida = Math.max(0, Math.round(Number(evento.saida) || 0));
@@ -60,6 +63,8 @@ export class UsoTokensService {
           entrada,
           saida,
           fonte: evento.fonte,
+          provider: evento.provider ?? null,
+          model: evento.model ?? null,
         },
       })
       .then(() => this.podarSeNecessario())

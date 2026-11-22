@@ -35,6 +35,9 @@ import { AgentesService } from '@/agentes/agentes.service';
 import { PerfilController } from '@/perfil/perfil.controller';
 import { PerfilService } from '@/perfil/perfil.service';
 import { AiService } from './ai.service';
+import { AlfredService } from './alfred/alfred.service';
+import { DecisoesModeloService } from './alfred/decisoes.service';
+import { AlfredController } from './alfred/alfred.controller';
 import { AiConnectionsService } from './connections.service';
 import { AiCredentialsService } from './credentials.service';
 import { AiMediaConnectionsService } from './media-connections.service';
@@ -53,6 +56,7 @@ import { BriefingFontesService } from '@/briefing/briefing-fontes.service';
   controllers: [
     AiController,
     AiConnectionsController,
+    AlfredController,
     AiCredentialsController,
     AiMediaConnectionsController,
     AnaliseController,
@@ -81,6 +85,8 @@ import { BriefingFontesService } from '@/briefing/briefing-fontes.service';
   ],
   providers: [
     AiService,
+    AlfredService,
+    DecisoesModeloService,
     PromptService,
     GeradoresTextoService,
     AiConnectionsService,

@@ -7,6 +7,7 @@ import type {
   MencaoAgente,
   ModoBusca,
 } from "@/services/api/prompt";
+import type { ModeloUsado } from "@/services/api/aiModo";
 
 export type ConversaOrigem = "prompt" | "squad";
 
@@ -21,6 +22,8 @@ export interface ConversaMessageMeta {
   mencoes?: MencaoAgente[];
   /** Execução do orquestrador que produziu a resposta (resolvida em etapas). */
   execucaoId?: string;
+  /** Modelo que respondeu (Alfred / seletor do Topbar). */
+  modelo?: ModeloUsado;
 }
 
 export interface ConversaMessage {

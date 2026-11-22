@@ -20,6 +20,7 @@ import { CurrentUser } from '@/common/current-user.decorator';
 import { RepositorioAtual } from '@/common/repositorio-atual.decorator';
 import { OrganizacaoAtual } from '@/common/organizacao-atual.decorator';
 import type { AuthenticatedUser } from '@/auth/jwt.strategy';
+import { comLiberacao } from './alfred/liberacao';
 
 interface PromptBody {
   texto?: string;
@@ -41,6 +42,11 @@ interface PromptBody {
    * @mencionados): grava só a resposta, sem repetir a mensagem do usuário.
    */
   respostaAdicional?: string;
+  /**
+   * '1' = Alfred Free com a política "perguntar": o usuário confirmou que
+   * ESTA pergunta pode levar dados sensíveis aos modelos gratuitos.
+   */
+  liberarSensivel?: string;
 }
 
 /** Agentes mencionados, validados no formato mínimo. */
@@ -113,7 +119,7 @@ export class PromptController {
     @UploadedFile() arquivo: UploadedFileLike | undefined,
     @Body() body: PromptBody,
   ): Promise<PromptResposta> {
-    return this.promptService.responder({
+    return comLiberacao(body.liberarSensivel === '1' || body.liberarSensivel === 'true', () => this.promptService.responder({
       user,
       texto: body.texto ?? '',
       modo: body.modo,
@@ -130,6 +136,6 @@ export class PromptController {
       mencoes: parseMencoes(body.mencoes),
       respostaAdicional: body.respostaAdicional === '1',
       arquivo,
-    });
+    }));
   }
 }

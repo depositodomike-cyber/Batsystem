@@ -6,12 +6,15 @@ import { PerfilService } from '@/perfil/perfil.service';
 import type { PerfilDados } from '@/perfil/perfil.tipos';
 import { VaultService } from '@/vault/vault.service';
 import { buscarClima } from './clima';
-import { buscarNoticias, type NoticiaBruta } from './noticias-rss';
+import { buscarNoticias, type Busca, type NoticiaBruta } from './noticias-rss';
+import { ASSUNTO_INTERESSES, buscasDosAssuntos } from './assuntos-noticias';
 import type { Clima, FonteId, FonteInfo, OperacoesCliente, Periodo } from './briefing.tipos';
 
 /** E-mails mais antigos que isso não entram no briefing. */
 const EMAIL_JANELA_MS = 48 * 3600_000;
 const MAX_TEMAS_NOTICIA = 4;
+/** Teto de manchetes que vão para a IA (dividido entre os assuntos). */
+const MAX_MANCHETES = 24;
 const MAX_CONSULTAS_REPOSITORIO = 6;
 
 export interface Janela {
@@ -39,6 +42,8 @@ export interface FontesBriefing {
   eventos: AgendaEvento[];
   emails: EmailItem[];
   noticias: NoticiaBruta[];
+  /** Assuntos de notícias que o usuário escolheu (rótulos); vazio = só interesses do Perfil. */
+  assuntosNoticias: string[];
   docs: DocBruto[];
   operacoes: OperacoesCliente;
   assinatura: string;
@@ -160,10 +165,22 @@ export class BriefingFontesService {
       .filter((t, i, arr) => t.length >= 4 && arr.indexOf(t) === i)
       .slice(0, MAX_CONSULTAS_REPOSITORIO);
 
+    // ---- notícias: assuntos escolhidos no Resumo Matinal; sem escolha, interesses do Perfil ----
+    const escolhidos = perfil.noticias?.assuntos ?? [];
+    const cidadeNoticias = perfil.noticias?.cidade?.trim() || b?.cidade?.trim() || '';
+    const mundo = buscasDosAssuntos(escolhidos, cidadeNoticias, idioma);
+    const buscas: Busca[] = escolhidos.length
+      ? [
+          ...mundo.buscas,
+          ...(escolhidos.includes(ASSUNTO_INTERESSES) ? temas.map((t) => ({ tema: t, consulta: t })) : []),
+        ]
+      : temas.map((t) => ({ tema: t, consulta: t }));
+    const porTema = Math.max(2, Math.min(5, Math.floor(MAX_MANCHETES / Math.max(1, buscas.length))));
+
     const cidade = b?.cidade?.trim();
     const [climaRes, noticiasRes, docsRes] = await Promise.allSettled([
       cidade ? buscarClima({ cidade, estado: b?.estado, pais: b?.pais }, idioma, fuso) : Promise.resolve(null),
-      temas.length ? buscarNoticias(temas, idioma) : Promise.resolve({ noticias: [], falhas: 0 }),
+      buscas.length ? buscarNoticias(buscas, idioma, porTema) : Promise.resolve({ noticias: [], falhas: 0 }),
       this.buscarDocs(empresaId, repositorioId, termos),
     ]);
 
@@ -180,9 +197,16 @@ export class BriefingFontesService {
     }
 
     let noticias: NoticiaBruta[] = [];
-    if (!temas.length) {
-      fontes.noticias = { status: 'sem-config', mensagem: 'Cadastre interesses no Perfil Pessoal para receber notícias.' };
-    } else if (noticiasRes.status === 'fulfilled' && noticiasRes.value.falhas < temas.length) {
+    if (!buscas.length) {
+      fontes.noticias = {
+        status: 'sem-config',
+        mensagem: mundo.semCidade
+          ? 'Informe sua cidade nos assuntos das notícias para ver a segurança local.'
+          : escolhidos.length
+            ? 'Cadastre interesses no Perfil Pessoal ou marque outros assuntos de notícias.'
+            : 'Escolha os assuntos das notícias (ou cadastre interesses no Perfil Pessoal).',
+      };
+    } else if (noticiasRes.status === 'fulfilled' && noticiasRes.value.falhas < buscas.length) {
       noticias = noticiasRes.value.noticias;
       fontes.noticias = { status: 'ok', atualizadoEm: agoraIso() };
     } else {
@@ -205,6 +229,7 @@ export class BriefingFontesService {
       eventos: conn.eventos,
       emails: conn.emails,
       noticias,
+      assuntosNoticias: escolhidos.length ? buscas.map((x) => x.tema) : [],
       docs,
       operacoes: ops,
       assinatura: conn.assinatura,

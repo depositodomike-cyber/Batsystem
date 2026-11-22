@@ -184,3 +184,23 @@ export async function verificarBriefingApi(
   const { data } = await axios.post<{ novidades: boolean; existe: boolean }>("/briefing/verificar", janela);
   return data;
 }
+
+/**
+ * Assuntos das "notícias do mundo" que o usuário pode marcar. Espelho de
+ * ts/api/src/briefing/assuntos-noticias.ts — mudou lá, mude aqui.
+ * "interesses" inclui também os interesses/objetivos do Perfil Pessoal.
+ */
+export const ASSUNTOS_NOTICIAS: { id: string; rotulo: string; precisaCidade?: boolean }[] = [
+  { id: "economia", rotulo: "Economia" },
+  { id: "politica", rotulo: "Política" },
+  { id: "esporte", rotulo: "Esporte" },
+  { id: "seguranca", rotulo: "Segurança da minha cidade", precisaCidade: true },
+  { id: "tecnologia", rotulo: "Tecnologia" },
+  { id: "saude", rotulo: "Saúde" },
+  { id: "cultura", rotulo: "Cultura e entretenimento" },
+  { id: "clima", rotulo: "Clima e meio ambiente" },
+  { id: "ciencia", rotulo: "Ciência" },
+  { id: "internacional", rotulo: "Internacional" },
+  { id: "negocios", rotulo: "Negócios e mercado" },
+  { id: "interesses", rotulo: "Meus interesses do Perfil" },
+];

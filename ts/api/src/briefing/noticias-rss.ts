@@ -12,6 +12,12 @@ export interface NoticiaBruta {
   tema: string;
 }
 
+/** O que buscar: `consulta` vai ao Google; `tema` é o rótulo exibido. */
+export interface Busca {
+  tema: string;
+  consulta: string;
+}
+
 const TIMEOUT_MS = 8000;
 const POR_TEMA = 5;
 /** Notícia mais velha que isso não entra (fica "datada" no briefing). */
@@ -34,9 +40,10 @@ function tag(item: string, nome: string): string {
   return m ? decodificar(m[1]) : '';
 }
 
-async function buscarTema(tema: string, idioma: 'pt' | 'en'): Promise<NoticiaBruta[]> {
+async function buscarTema(busca: Busca, idioma: 'pt' | 'en', porTema = POR_TEMA): Promise<NoticiaBruta[]> {
+  const { tema, consulta } = busca;
   const loc = idioma === 'en' ? { hl: 'en-US', gl: 'US', ceid: 'US:en' } : { hl: 'pt-BR', gl: 'BR', ceid: 'BR:pt-419' };
-  const params = new URLSearchParams({ q: `${tema} when:2d`, ...loc });
+  const params = new URLSearchParams({ q: `${consulta} when:2d`, ...loc });
   const r = await fetch(`https://news.google.com/rss/search?${params.toString()}`, {
     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OracleBriefing/1.0)' },
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -56,17 +63,20 @@ async function buscarTema(tema: string, idioma: 'pt' | 'en'): Promise<NoticiaBru
     if (!titulo || !/^https?:\/\//.test(link) || Number.isNaN(data.getTime())) continue;
     if (data.getTime() < limite) continue;
     out.push({ titulo, fonte: fonte || 'Google Notícias', link, publicadoEm: data.toISOString(), tema });
-    if (out.length >= POR_TEMA) break;
+    if (out.length >= porTema) break;
   }
   return out;
 }
 
 /** Busca por tema em paralelo; um tema com falha não derruba os outros. */
 export async function buscarNoticias(
-  temas: string[],
+  temas: (string | Busca)[],
   idioma: 'pt' | 'en',
+  porTema = POR_TEMA,
 ): Promise<{ noticias: NoticiaBruta[]; falhas: number }> {
-  const res = await Promise.allSettled(temas.map((t) => buscarTema(t, idioma)));
+  const res = await Promise.allSettled(
+    temas.map((t) => buscarTema(typeof t === 'string' ? { tema: t, consulta: t } : t, idioma, porTema)),
+  );
   const vistos = new Set<string>();
   const noticias: NoticiaBruta[] = [];
   let falhas = 0;

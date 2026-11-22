@@ -23,6 +23,7 @@ import {
 
 const MAX_TOKENS = 5000;
 const MAX_AMANHA = 6;
+const MAX_NOTICIAS = 6;
 const SECOES: SegmentoRoteiro['secao'][] = [
   'abertura',
   'clima',
@@ -354,6 +355,13 @@ export class BriefingService {
     const interesses = (f.perfil.interesses?.itens ?? []).map((i) => `${i.nome} (${i.tipo})`);
     if (interesses.length) L.push(`\nINTERESSES: ${interesses.join(', ')}`);
 
+    if (f.assuntosNoticias.length) {
+      L.push(
+        `\nASSUNTOS DE NOTÍCIAS ESCOLHIDOS PELO USUÁRIO: ${f.assuntosNoticias.join(', ')}. ` +
+          'Selecione notícias variadas cobrindo esses assuntos (uma ou duas por assunto, as mais relevantes); ' +
+          'descarte manchetes que não tratem de fato do assunto.',
+      );
+    }
     L.push('\nNOTÍCIAS (Google Notícias, últimas 48h):');
     if (!f.noticias.length) L.push('(nenhuma)');
     f.noticias.forEach((n, i) => L.push(`nt${i + 1} [${dataHora(n.publicadoEm)} · ${n.fonte} · tema: ${n.tema}] ${n.titulo}`));
@@ -467,7 +475,7 @@ export class BriefingService {
         nivel: nivel(n.nivel),
       });
     }
-    dados.noticias = noticias.slice(0, 4);
+    dados.noticias = noticias.slice(0, MAX_NOTICIAS);
 
     const rotulo = (ref: string): string | null => {
       const d = refs.doc.get(ref);
@@ -531,16 +539,27 @@ export class BriefingService {
     let amanha = 0;
     dados.agenda = dados.agenda.filter((a) => a.dia === 'hoje' || ++amanha <= MAX_AMANHA);
     for (const a of dados.agenda) if (a.conflito) a.nivel = 'atencao';
-    dados.noticias = f.noticias.slice(0, 3).map((n, i) => ({
-      ref: `nt${i + 1}`,
-      titulo: n.titulo,
-      fonte: n.fonte,
-      link: n.link,
-      publicadoEm: n.publicadoEm,
-      resumo: '',
-      porQue: `Relacionada ao seu interesse em ${n.tema}.`,
-      nivel: 'informativo' as const,
-    }));
+    // Sem IA: a primeira manchete de cada assunto/tema, para respeitar a escolha.
+    const primeiraPorTema = new Map<string, number>();
+    f.noticias.forEach((n, i) => {
+      if (!primeiraPorTema.has(n.tema)) primeiraPorTema.set(n.tema, i);
+    });
+    const limiteSemIa = f.assuntosNoticias.length ? MAX_NOTICIAS : 3;
+    dados.noticias = [...primeiraPorTema.values()].slice(0, limiteSemIa).map((i) => {
+      const n = f.noticias[i];
+      return {
+        ref: `nt${i + 1}`,
+        titulo: n.titulo,
+        fonte: n.fonte,
+        link: n.link,
+        publicadoEm: n.publicadoEm,
+        resumo: '',
+        porQue: f.assuntosNoticias.length
+          ? `Assunto escolhido: ${n.tema}.`
+          : `Relacionada ao seu interesse em ${n.tema}.`,
+        nivel: 'informativo' as const,
+      };
+    });
     dados.roteiro = this.roteiroPadrao(dados);
     return dados;
   }

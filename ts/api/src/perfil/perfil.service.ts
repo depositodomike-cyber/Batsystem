@@ -25,6 +25,8 @@ export const ARQUIVOS_PERFIL: Record<
   comunicacao: { arquivo: 'communication-preferences', titulo: 'Perfil Pessoal — Preferências de comunicação' },
   objetivos: { arquivo: 'personal-goals', titulo: 'Perfil Pessoal — Objetivos pessoais' },
   estiloVida: { arquivo: 'lifestyle-and-preferences', titulo: 'Perfil Pessoal — Estilo de vida e preferências' },
+  // Só preferência do Resumo Matinal; não gera fato nem nota no Repositório.
+  noticias: { arquivo: 'news-preferences', titulo: 'Perfil Pessoal — Assuntos de notícias' },
 };
 
 /** Teto do bloco de preferências que entra em TODA chamada de IA. */

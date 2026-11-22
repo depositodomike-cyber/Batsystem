@@ -72,6 +72,12 @@ export interface PerfilComunicacao {
   instrucoes: string;
 }
 
+export interface PerfilNoticias {
+  assuntos: string[];
+  /** Cidade da "segurança local" (vazia = a do Perfil básico). */
+  cidade: string;
+}
+
 export interface PerfilDados {
   basico?: PerfilBasico;
   formacao?: PerfilFormacao;
@@ -79,6 +85,8 @@ export interface PerfilDados {
   comunicacao?: PerfilComunicacao;
   objetivos?: { itens: ObjetivoItem[] };
   estiloVida?: { itens: EstiloVidaItem[] };
+  /** Assuntos das "notícias do mundo" do Resumo Matinal (ids em ASSUNTOS_NOTICIAS, services/api/briefing.ts). */
+  noticias?: PerfilNoticias;
 }
 export type CategoriaPerfil = keyof PerfilDados;
 

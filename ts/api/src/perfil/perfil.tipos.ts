@@ -18,6 +18,7 @@ export const CATEGORIAS_PERFIL = [
   'comunicacao',
   'objetivos',
   'estiloVida',
+  'noticias',
 ] as const;
 export type CategoriaPerfil = (typeof CATEGORIAS_PERFIL)[number];
 
@@ -87,6 +88,8 @@ export interface PerfilDados {
   };
   objetivos?: { itens: ObjetivoItem[] };
   estiloVida?: { itens: EstiloVidaItem[] };
+  /** Assuntos das "notícias do mundo" do Resumo Matinal (ids em briefing/assuntos-noticias.ts). */
+  noticias?: { assuntos: string[]; cidade: string };
 }
 
 // --------------------------------------------------------------- esquemas
@@ -175,6 +178,10 @@ const ESQUEMAS: Record<CategoriaPerfil, Record<string, Campo>> = {
         texto: TXT(600),
       },
     },
+  },
+  noticias: {
+    assuntos: LISTA(20, 30),
+    cidade: TXT(120),
   },
 };
 

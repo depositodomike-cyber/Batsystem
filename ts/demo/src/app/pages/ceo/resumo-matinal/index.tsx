@@ -60,6 +60,7 @@ import {
   type PedidoBriefing,
 } from "./sessao";
 import { useBriefingVoz } from "./useBriefingVoz";
+import { AssuntosNoticias } from "./AssuntosNoticias";
 import { Acao, Documentos, Item, LinkExterno, Meta, Secao, SeloNivel } from "./Secoes";
 
 type Fase = "carregando" | "preparando" | "pronto" | "erro";
@@ -122,6 +123,12 @@ export default function ResumoMatinal() {
   const [agora, setAgora] = useState(() => new Date());
   const [pergunta, setPergunta] = useState("");
   const [ouvindo, setOuvindo] = useState(false);
+  const [assuntosAbertos, setAssuntosAbertos] = useState(false);
+  const assuntosRef = useRef<HTMLDivElement>(null);
+  const abrirAssuntos = () => {
+    setAssuntosAbertos(true);
+    requestAnimationFrame(() => assuntosRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  };
   const reconhecedorRef = useRef<Reconhecedor | null>(null);
 
   const idioma = briefing?.idioma ?? "pt";
@@ -430,6 +437,15 @@ export default function ResumoMatinal() {
             <Button
               variant="outlined"
               className="gap-1.5"
+              onClick={() => (assuntosAbertos ? setAssuntosAbertos(false) : abrirAssuntos())}
+              title="Escolher os assuntos das notícias do mundo"
+            >
+              <NewspaperIcon className="size-4" />
+              {en ? "News topics" : "Assuntos"}
+            </Button>
+            <Button
+              variant="outlined"
+              className="gap-1.5"
               disabled={fase === "preparando" || fase === "carregando"}
               onClick={() => {
                 voz.parar();
@@ -568,6 +584,18 @@ export default function ResumoMatinal() {
             )}
           </div>
         )}
+        <div ref={assuntosRef}>
+          {assuntosAbertos && (
+            <AssuntosNoticias
+              onFechar={() => setAssuntosAbertos(false)}
+              onSalvo={() => {
+                setAssuntosAbertos(false);
+                voz.parar();
+                void abrir(periodo, { forcar: true });
+              }}
+            />
+          )}
+        </div>
         {fontesComProblema.length > 0 && (
           <div className="mt-3 flex flex-col gap-1.5">
             {fontesComProblema.map(([id, f]) => (
@@ -590,6 +618,11 @@ export default function ResumoMatinal() {
                     <Link to={configUrl("perfil")} className="ml-1 underline">
                       Preencher o Perfil
                     </Link>
+                  )}
+                  {id === "noticias" && f.status === "sem-config" && (
+                    <button type="button" onClick={abrirAssuntos} className="ml-1 underline">
+                      Escolher assuntos
+                    </button>
                   )}
                 </span>
               </div>
@@ -783,7 +816,11 @@ export default function ResumoMatinal() {
             )}
 
             {briefing.noticias.length > 0 && (
-              <Secao titulo={en ? "News and the world" : "Notícias e mundo"} icone={<NewspaperIcon />}>
+              <Secao
+                titulo={en ? "News and the world" : "Notícias e mundo"}
+                icone={<NewspaperIcon />}
+                extra={<Acao onClick={abrirAssuntos}>{en ? "Choose topics" : "Escolher assuntos"}</Acao>}
+              >
                 {briefing.noticias.map((n) => (
                   <Item key={n.ref} refId={n.ref} ativo={refsAtivos.has(n.ref)}>
                     <p className="dark:text-dark-50 font-medium text-gray-800">{n.titulo}</p>

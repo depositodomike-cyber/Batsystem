@@ -368,7 +368,9 @@ export default function ResumoMatinal() {
 
   return (
     <Page title={`Resumo Matinal · ${product.name}`}>
-      <div className="transition-content mx-auto w-full max-w-4xl px-(--margin-x) py-6">
+      {/* Margem fixa (--margin-x-base), não a --margin-x do main: aquela cresce
+          com a largura da tela e, somada à coluna max-w-4xl, espremia a página. */}
+      <div className="transition-content mx-auto w-full max-w-4xl px-(--margin-x-base) py-6">
         {/* ---------- Cabeçalho ---------- */}
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">

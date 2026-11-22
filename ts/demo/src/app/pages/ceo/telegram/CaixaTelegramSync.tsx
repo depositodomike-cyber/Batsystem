@@ -14,6 +14,8 @@ export function CaixaTelegramSync() {
   const { isConnected } = useConnectorsContext();
   const ativo = isConnected("telegram");
   const avisouPermissao = useRef(false);
+  const avisouOutroRepositorio = useRef(false);
+  const ultimoErro = useRef<string | null>(null);
 
   useEffect(() => {
     if (!ativo) return;
@@ -44,6 +46,18 @@ export function CaixaTelegramSync() {
           toast.info("Notas do Telegram aguardando o Repositório.", {
             description: "Abra Notas e clique em “Gravar agora” para liberar a pasta.",
           });
+        }
+        if (r.outroRepositorio && !avisouOutroRepositorio.current) {
+          avisouOutroRepositorio.current = true;
+          toast.info("Notas do Telegram aguardando outro repositório.", {
+            description: "O Telegram foi conectado em outro repositório. Troque para ele para gravar as notas.",
+          });
+        }
+        if (r.erro && r.erro !== ultimoErro.current) {
+          ultimoErro.current = r.erro;
+          toast.error("Notas do Telegram não foram para o Repositório.", { description: r.erro });
+        } else if (!r.erro && r.noRepositorio > 0) {
+          ultimoErro.current = null;
         }
       } catch {
         /* API fora do ar: tenta no próximo ciclo */

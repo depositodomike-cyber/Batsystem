@@ -463,7 +463,7 @@ export default function Conectores({ embutido = false }: { embutido?: boolean })
                   className={clsx(
                     "text-xs-plus rounded-lg px-3.5 py-1.5 font-medium transition-colors",
                     status === opt.id
-                      ? "dark:bg-dark-500 dark:text-dark-50 bg-white text-gray-800 shadow-sm"
+                      ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                       : "dark:text-dark-300 dark:hover:text-dark-100 text-gray-500 hover:text-gray-700",
                   )}
                 >
@@ -664,7 +664,7 @@ function CategoryPill({
       className={clsx(
         "text-xs-plus inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3.5 py-1.5 font-medium whitespace-nowrap transition-colors",
         active
-          ? "border-primary-600 bg-primary-600 dark:border-primary-500 dark:bg-primary-500 text-white"
+          ? "border-primary-500/40 bg-primary-500/15 text-primary-600 dark:border-primary-500/40 dark:bg-primary-500/15 dark:text-primary-400"
           : "dark:border-dark-500 dark:bg-dark-700 dark:text-dark-200 dark:hover:border-dark-400 border-gray-300 bg-white text-gray-600 hover:border-gray-400 hover:text-gray-800",
       )}
     >

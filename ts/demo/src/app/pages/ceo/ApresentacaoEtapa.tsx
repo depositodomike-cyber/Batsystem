@@ -83,7 +83,7 @@ export function ApresentacaoEtapa({
                 // primário) — branco sobre amber não tem contraste.
                 "bg-primary-500 text-slate-900"
               : ativa
-                ? "bg-primary-500 text-slate-900"
+                ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                 : "dark:border-dark-500 dark:text-dark-300 border-2 border-gray-200 text-gray-400",
           )}
         >

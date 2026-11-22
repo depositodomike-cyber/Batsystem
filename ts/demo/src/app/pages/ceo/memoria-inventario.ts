@@ -170,6 +170,15 @@ async function migrarHandleLegado(repositorioId: string): Promise<void> {
   await idbDeleteRaw(chaveConfiguradaLegada());
 }
 
+/**
+ * Este dispositivo tem uma pasta escolhida para o repositório? Só consulta —
+ * diferente de `pastaContextoSalva`, não migra a chave legada para ele.
+ */
+export async function repositorioTemPastaLocal(repositorioId: string): Promise<boolean> {
+  if (escopoConta() === "anon") return false;
+  return (await idbGetRaw<boolean>(chaveConfigurada(repositorioId))) === true;
+}
+
 /** Handle da pasta escolhida na última visita (Grafo, Lista ou Configurações). */
 export async function pastaContextoSalva(
   repositorioId?: string | null,

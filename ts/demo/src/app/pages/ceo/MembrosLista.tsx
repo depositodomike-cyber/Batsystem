@@ -749,7 +749,7 @@ function SelectFiltro({
       className={clsx(
         "form-select dark:bg-dark-800 dark:text-dark-100 text-xs-plus h-9 rounded-lg border bg-white ps-3 pe-8",
         ativo
-          ? "border-primary-500 text-primary-600 dark:border-primary-400 dark:text-primary-400"
+          ? "border-primary-500 text-primary-600 dark:border-primary-400 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
           : "dark:border-dark-500 border-gray-300 text-gray-600",
       )}
     >

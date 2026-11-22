@@ -346,7 +346,7 @@ export default function AtaPagina() {
                 className={clsx(
                   "text-xs-plus flex items-center gap-1.5 border-b-2 px-3 py-2 font-medium transition-colors",
                   aba === k
-                    ? "border-primary-500 text-primary-600 dark:text-primary-400"
+                    ? "border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
                     : "dark:text-dark-300 border-transparent text-gray-500 hover:text-gray-700",
                 )}
               >

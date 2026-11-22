@@ -58,7 +58,7 @@ export function CollapsibleItem({ data }: { data: NavigationTree }) {
                 clsx(
                   "group min-w-0 flex-1 rounded-md px-3 py-1 font-medium outline-hidden transition-colors ease-in-out",
                   isActive
-                    ? "text-primary-600 dark:text-primary-400"
+                    ? "text-primary-600 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
                     : "text-gray-800 hover:bg-gray-100 hover:text-gray-950 focus:bg-gray-100 focus:text-gray-950 dark:text-dark-200 dark:hover:bg-dark-300/10 dark:hover:text-dark-50 dark:focus:bg-dark-300/10",
                 )
               }

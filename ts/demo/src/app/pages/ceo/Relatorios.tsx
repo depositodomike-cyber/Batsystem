@@ -416,7 +416,7 @@ function ViewToggle({
       className={clsx(
         "grid size-9 place-items-center rounded-lg transition-colors",
         value === v
-          ? "bg-primary-600 text-white"
+          ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
           : "dark:text-dark-300 dark:hover:bg-dark-500 text-gray-500 hover:bg-gray-100",
       )}
     >

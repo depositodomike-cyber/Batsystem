@@ -157,7 +157,7 @@ export function NavegacaoSecoes<Id extends string>({
                           className={clsx(
                             "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                             isActive
-                              ? "bg-primary-600 dark:bg-primary-500 text-white"
+                              ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                               : "dark:text-dark-200 dark:hover:bg-dark-600 text-gray-600 hover:bg-gray-100",
                           )}
                         >

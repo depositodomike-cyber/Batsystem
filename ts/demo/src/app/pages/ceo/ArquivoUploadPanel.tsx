@@ -279,7 +279,7 @@ export function ArquivoUploadPanel({
                     className={clsx(
                       "text-xs-plus rounded-md px-3 py-1 font-medium transition-colors",
                       modo === id
-                        ? "dark:bg-dark-600 dark:text-dark-50 bg-white text-gray-800 shadow-sm"
+                        ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                         : "dark:text-dark-300 dark:hover:text-dark-100 text-gray-500 hover:text-gray-800",
                     )}
                   >

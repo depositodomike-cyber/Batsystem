@@ -210,11 +210,11 @@ s.flatpickr-day.prevMonthDay.inRange,
 .flatpickr-day.selected.endRange,
 .flatpickr-day.startRange.endRange,
 .flatpickr-day.endRange.endRange {
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 1px 1px 0;
 }
 
 .flatpickr-day.selected.startRange,
 .flatpickr-day.startRange.startRange,
 .flatpickr-day.endRange.startRange {
-  border-radius: 8px 0 0 8px;
+  border-radius: 1px 0 0 1px;
 }

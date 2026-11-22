@@ -16,7 +16,14 @@ import {
   ehPaginaRepositorio,
 } from "@/app/pages/ceo/RepositorioViewSelect";
 
-export function ContextSection({ product }: { product: string }) {
+export function ContextSection({
+  product,
+  semCabecalho = false,
+}: {
+  product: string;
+  /** Sem o cabeçalho fixo e sempre aberto (corpo do widget flutuante). */
+  semCabecalho?: boolean;
+}) {
   const { cardSkin } = useThemeContext();
   const { pathname } = useLocation();
 
@@ -39,7 +46,8 @@ export function ContextSection({ product }: { product: string }) {
   };
 
   return (
-    <section className="pt-3">
+    <section className={semCabecalho ? "py-2" : "pt-3"}>
+      {!semCabecalho && (
       <div
         className={clsx(
           "sticky top-0 z-10 bg-white px-6",
@@ -58,6 +66,7 @@ export function ContextSection({ product }: { product: string }) {
           )}
         />
       </div>
+      )}
 
       <div className="flex flex-col space-y-0.5">
         <ContextoSelect />

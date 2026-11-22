@@ -27,7 +27,7 @@ export function ItemViewTypeSelect({ table }: { table: Table<any> }) {
         className={clsx(
           "shrink-0 rounded-sm px-1.5 py-1 font-medium whitespace-nowrap",
           viewType === "list"
-            ? "dark:bg-dark-500 dark:text-dark-100 bg-white shadow-sm"
+            ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
             : "dark:hover:text-dark-100 dark:focus:text-dark-100 hover:text-gray-900 focus:text-gray-900",
         )}
         unstyled
@@ -50,7 +50,7 @@ export function ItemViewTypeSelect({ table }: { table: Table<any> }) {
         className={clsx(
           "shrink-0 rounded-sm px-1.5 py-1 font-medium whitespace-nowrap",
           viewType === "grid"
-            ? "dark:bg-dark-500 dark:text-dark-100 bg-white shadow-sm"
+            ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
             : "dark:hover:text-dark-100 dark:focus:text-dark-100 hover:text-gray-900 focus:text-gray-900",
         )}
         unstyled

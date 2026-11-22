@@ -73,7 +73,14 @@ function AiStudioItem({
   );
 }
 
-export function AiStudioGroup({ product }: { product: string }) {
+export function AiStudioGroup({
+  product,
+  semCabecalho = false,
+}: {
+  product: string;
+  /** Sem o cabeçalho fixo e sempre aberto (corpo do widget flutuante). */
+  semCabecalho?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const [isOpened, { toggle }] = useDisclosure(true);
   const { cardSkin } = useThemeContext();
@@ -97,7 +104,8 @@ export function AiStudioGroup({ product }: { product: string }) {
   );
 
   return (
-    <div className="pt-3">
+    <div className={semCabecalho ? "py-2" : "pt-3"}>
+      {!semCabecalho && (
       <div
         className={clsx(
           "sticky top-0 z-10 bg-white px-6",
@@ -134,8 +142,9 @@ export function AiStudioGroup({ product }: { product: string }) {
           )}
         ></div>
       </div>
+      )}
 
-      <Collapse in={isOpened}>
+      <Collapse in={semCabecalho || isOpened}>
         <div className="flex flex-col space-y-0.5">
           {/* Minhas criações: a lista de criações que antes ficava na tela /ia.
               Único item do grupo com destaque de ativo — é uma página fixa, não
@@ -148,7 +157,7 @@ export function AiStudioGroup({ product }: { product: string }) {
                 clsx(
                   "group min-w-0 flex-1 rounded-md px-3 py-1 font-medium outline-hidden transition-colors ease-in-out",
                   isActive
-                    ? "text-primary-600 dark:text-primary-400"
+                    ? "text-primary-600 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
                     : "dark:text-dark-200 dark:hover:bg-dark-300/10 dark:hover:text-dark-50 dark:focus:bg-dark-300/10 text-gray-800 hover:bg-gray-100 hover:text-gray-950 focus:bg-gray-100 focus:text-gray-950",
                 )
               }

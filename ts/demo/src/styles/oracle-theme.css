@@ -106,3 +106,36 @@
    Configurações → Aparência (colors.css); o padrão é "black" (configs/theme.ts).
    Antes este arquivo cravava uma rampa navy em .dark, o que anulava a escolha
    do usuário. */
+
+/* ---- Cantos: 1px em todo o sistema ----
+   Os tokens de raio do Tailwind alimentam rounded-xs…rounded-4xl (inclusive
+   nos @apply dos estilos de componente). `rounded-full` não muda: é a forma
+   de círculos e pílulas (avatares, interruptores, spinners, indicadores). */
+@theme {
+  --radius-xs: 1px;
+  --radius-sm: 1px;
+  --radius-md: 1px;
+  --radius-lg: 1px;
+  --radius-xl: 1px;
+  --radius-2xl: 1px;
+  --radius-3xl: 1px;
+  --radius-4xl: 1px;
+}
+
+/* `rounded` (sem tamanho) é um valor literal no Tailwind v4, fora dos tokens.
+   Fora de @layer para vencer o utilitário. */
+.rounded {
+  border-radius: 1px;
+}
+
+/* Bibliotecas com raio próprio: toasts (sonner) e upload (filepond).
+   O calendário (datepicker) usa os tokens e datepicker.css. */
+[data-sonner-toaster] {
+  --border-radius: 1px !important;
+}
+
+.filepond--panel-root,
+.filepond--item-panel,
+.filepond--drop-label {
+  border-radius: 1px !important;
+}

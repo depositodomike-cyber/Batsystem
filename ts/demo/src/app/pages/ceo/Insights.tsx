@@ -1247,7 +1247,7 @@ function MeetingForm({
                     className={clsx(
                       "grid size-5 shrink-0 place-items-center rounded-lg border transition-colors",
                       marcado
-                        ? "border-primary-600 bg-primary-600 dark:border-primary-500 dark:bg-primary-500 text-white"
+                        ? "border-primary-500/40 bg-primary-500/15 text-primary-600 dark:border-primary-500/40 dark:bg-primary-500/15 dark:text-primary-400"
                         : "dark:border-dark-400 border-gray-300",
                     )}
                   >

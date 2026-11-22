@@ -76,7 +76,7 @@ export function Conversation({ item, onBack, className }: ConversationProps) {
                 clsx(
                   "shrink-0 border-b-2 px-2.5 py-2 text-xs-plus font-medium outline-hidden transition-colors",
                   selected
-                    ? "border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400"
+                    ? "border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
                     : "dark:text-dark-300 dark:hover:text-dark-100 border-transparent text-gray-500 hover:text-gray-800",
                 )
               }

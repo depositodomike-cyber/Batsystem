@@ -29,6 +29,7 @@ import {
   lerArquivosMd,
   pastaContextoSalva,
   repositorioPastaAtivo,
+  repositorioTemPastaLocal,
 } from "../memoria-inventario";
 import { EVENTO_REPOSITORIO_ATUALIZADO } from "../drive/importacao";
 import { adicionarNotas, atualizarNota, lerNotas, tituloAuto, type Nota } from "../notas-armazenamento";
@@ -43,6 +44,8 @@ export interface ResultadoCaixa {
   noRepositorio: number;
   /** Há mensagens esperando permissão de escrita na pasta. */
   semPermissao: boolean;
+  /** As mensagens esperam o repositório do vínculo, que não é o ativo. */
+  outroRepositorio?: boolean;
   erro?: string;
 }
 
@@ -226,10 +229,15 @@ async function executar(): Promise<ResultadoCaixa> {
     if (m.status === "pronta") await confirmarTelegramApi(m.id, "notas").catch(() => undefined);
   }
 
-  // 2) Repositório: só no repositório escolhido ao conectar (ou no ativo).
+  // 2) Repositório: o escolhido ao conectar, quando ele está ativo. Se este
+  //    dispositivo nem conhece a pasta daquele repositório (id de outra
+  //    instalação, banco importado para o Oracle Desktop, contas recriadas),
+  //    o vínculo não tem para onde ir: grava no repositório ativo — antes a
+  //    mensagem ficava parada para sempre nas Notas, sem aviso.
   const ativo = repositorioPastaAtivo();
-  if (!ativo || (repositorioId && repositorioId !== ativo)) {
-    return { novas: novas.length, noRepositorio: 0, semPermissao: false };
+  if (!ativo) return { novas: novas.length, noRepositorio: 0, semPermissao: false };
+  if (repositorioId && repositorioId !== ativo && (await repositorioTemPastaLocal(repositorioId))) {
+    return { novas: novas.length, noRepositorio: 0, semPermissao: false, outroRepositorio: true };
   }
   const handle = await pastaContextoSalva();
   if (!handle) return { novas: novas.length, noRepositorio: 0, semPermissao: true };

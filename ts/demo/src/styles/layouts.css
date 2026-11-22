@@ -62,6 +62,36 @@
   @apply lg:min-w-0 lg:ltr:mr-(--assistant-panel-width) lg:rtl:ml-(--assistant-panel-width);
 }
 
+/*
+ * Espaço lateral das telas = o da tela de Insights, para TODAS as telas.
+ * Insights usa `px-(--margin-x)` + uma coluna central `max-w-7xl` (80rem), o
+ * que dá de cada lado max(margem, (largura do main − 80rem) / 2). Em vez de
+ * repetir a coluna em cada página, o próprio `--margin-x` passa a valer isso
+ * dentro do main: toda tela que já usa `px-(--margin-x)` (e os sangramentos
+ * `-mx-(--margin-x)`) ganha o mesmo recuo. `100cqw` é a largura do main —
+ * ele vira container de consulta — e já desconta sidebar e chat encaixado.
+ * `--margin-x-base` guarda a margem por breakpoint, porque o main não pode
+ * redefinir `--margin-x` a partir dele mesmo. O header fica fora do main e
+ * mantém a margem original.
+ */
+[data-layout="sideblock"] {
+  --margin-x-base: 1rem;
+}
+@media (min-width: 768px) {
+  [data-layout="sideblock"] {
+    --margin-x-base: 1.5rem;
+  }
+}
+@media (min-width: 1536px) {
+  [data-layout="sideblock"] {
+    --margin-x-base: 3rem;
+  }
+}
+[data-layout="sideblock"] main.main-content {
+  container-type: inline-size;
+  --margin-x: max(var(--margin-x-base), calc((100cqw - 80rem) / 2));
+}
+
 [data-layout="sideblock"] #root {
   @apply grid min-h-full [grid-template-rows:auto_1fr];
 }
@@ -77,4 +107,25 @@
 
 [data-layout="sideblock"].is-sidebar-open .sidebar-panel {
   @apply visible translate-x-0 ease-out;
+}
+
+/*
+ * Sidebar recolhido no desktop (xl+; a classe só é posta nessa faixa pelo
+ * SidebarProvider). Zerar a largura reaproveita tudo que já se alinha por
+ * ela: margem do header e do main, painel ampliado do assistente. O painel
+ * mantém a largura própria e só desliza para fora.
+ */
+[data-layout="sideblock"].is-sidebar-recolhido {
+  --sidebar-panel-width: 0px;
+}
+
+[data-layout="sideblock"].is-sidebar-recolhido .sidebar-panel {
+  width: 14rem;
+  visibility: hidden;
+  transform: translateX(-100%);
+}
+
+[dir="rtl"] [data-layout="sideblock"].is-sidebar-recolhido .sidebar-panel,
+[dir="rtl"][data-layout="sideblock"].is-sidebar-recolhido .sidebar-panel {
+  transform: translateX(100%);
 }

@@ -285,7 +285,7 @@ function CustomCombobox<TValue = DataItem>(
                                 !selected &&
                                 "dark:bg-dark-600 bg-gray-100",
                               selected
-                                ? "bg-primary-600 dark:bg-primary-500 text-white"
+                                ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                                 : "dark:text-dark-100 text-gray-800",
                             )
                           }

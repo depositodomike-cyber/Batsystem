@@ -15,7 +15,14 @@ import { isNavItemHiddenByOracle } from "@/configs/oracleModules";
 
 // ----------------------------------------------------------------------
 
-export function Group({ data }: { data: NavigationTree }) {
+export function Group({
+  data,
+  semCabecalho = false,
+}: {
+  data: NavigationTree;
+  /** Sem o cabeçalho fixo e sempre aberto (corpo do widget flutuante). */
+  semCabecalho?: boolean;
+}) {
   const [isOpened, { toggle }] = useDisclosure(true);
   const { t } = useTranslation();
   const { cardSkin } = useThemeContext();
@@ -26,7 +33,8 @@ export function Group({ data }: { data: NavigationTree }) {
   );
 
   return (
-    <div className="pt-3">
+    <div className={semCabecalho ? "py-2" : "pt-3"}>
+      {!semCabecalho && (
       <div
         className={clsx(
           "sticky top-0 z-10 bg-white px-6",
@@ -49,8 +57,9 @@ export function Group({ data }: { data: NavigationTree }) {
           )}
         ></div>
       </div>
+      )}
       {data.childs && data.childs.length > 0 && (
-        <Collapse in={isOpened}>
+        <Collapse in={semCabecalho || isOpened}>
           <div className="flex flex-col space-y-0.5">
             {data.childs.map((item) => {
               // O Repositório é renderizado numa seção própria pela raiz do menu.

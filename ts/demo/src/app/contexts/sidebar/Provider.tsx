@@ -1,15 +1,23 @@
-import { ReactNode, useLayoutEffect } from "react";
+import { ReactNode, useCallback, useLayoutEffect, useState } from "react";
 
 import { useDisclosure, useDidUpdate } from "@/hooks";
 import { useBreakpointsContext } from "../breakpoint/context";
-import { SidebarContext, SidebarContextValue } from "./context";
+import { SidebarContext } from "./context";
 
-const initialState: SidebarContextValue = {
+const initialState = {
   isExpanded: true,
-  toggle: () => {},
-  open: () => {},
-  close: () => {},
 };
+
+/** Escolha do desktop (recolhido/aberto), guardada neste navegador/app. */
+const CHAVE_RECOLHIDO = "oracle:sidebar-recolhido";
+
+function lerRecolhido(): boolean {
+  try {
+    return localStorage.getItem(CHAVE_RECOLHIDO) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function SidebarProvider({ children }: { children: ReactNode }) {
   const { xlAndUp, lgAndDown, name } = useBreakpointsContext();
@@ -35,6 +43,28 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     }
   }, [isExpanded]);
 
+  // Recolher no desktop é independente da gaveta do celular: só vale de xl
+  // para cima (abaixo disso a gaveta já some e volta pelo botão de menu).
+  const [isRecolhido, setRecolhido] = useState(lerRecolhido);
+  const alternarRecolhido = useCallback(() => {
+    setRecolhido((atual) => {
+      const proximo = !atual;
+      try {
+        localStorage.setItem(CHAVE_RECOLHIDO, proximo ? "1" : "0");
+      } catch {
+        /* armazenamento indisponível: vale só nesta sessão */
+      }
+      return proximo;
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    document?.body?.classList.toggle(
+      "is-sidebar-recolhido",
+      isRecolhido && xlAndUp,
+    );
+  }, [isRecolhido, xlAndUp]);
+
   if (!children) {
     return null;
   }
@@ -46,6 +76,8 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
         toggle,
         open,
         close,
+        isRecolhido,
+        alternarRecolhido,
       }}
     >
       {children}

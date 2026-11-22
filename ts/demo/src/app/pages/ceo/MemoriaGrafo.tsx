@@ -1692,7 +1692,7 @@ export default function MemoriaGrafo() {
                       className={clsx(
                         "text-tiny flex items-center gap-1.5 rounded-md border px-2 py-1 shadow-sm transition-colors",
                         ligado
-                          ? "dark:bg-dark-700 dark:border-dark-500 dark:text-dark-100 border-gray-300 bg-white text-gray-700"
+                          ? "border-primary-500/40 bg-primary-500/15 text-primary-600 dark:border-primary-500/40 dark:bg-primary-500/15 dark:text-primary-400"
                           : "dark:bg-dark-800/70 dark:border-dark-600 dark:text-dark-300 border-gray-200 bg-white/70 text-gray-400",
                       )}
                     >

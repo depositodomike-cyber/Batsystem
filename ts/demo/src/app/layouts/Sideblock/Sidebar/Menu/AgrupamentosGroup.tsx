@@ -23,7 +23,14 @@ import {
 
 const MAX_VISIBLE = 5;
 
-export function AgrupamentosGroup({ product }: { product: string }) {
+export function AgrupamentosGroup({
+  product,
+  semCabecalho = false,
+}: {
+  product: string;
+  /** Sem o cabeçalho fixo e sempre aberto (corpo do widget flutuante). */
+  semCabecalho?: boolean;
+}) {
   const { t } = useTranslation();
   const [isOpened, { toggle }] = useDisclosure(true);
   const { cardSkin } = useThemeContext();
@@ -49,7 +56,8 @@ export function AgrupamentosGroup({ product }: { product: string }) {
   const handleItemClick = () => lgAndDown && closeSidebar();
 
   return (
-    <div className="pt-3">
+    <div className={semCabecalho ? "py-2" : "pt-3"}>
+      {!semCabecalho && (
       <div
         className={clsx(
           "sticky top-0 z-10 bg-white px-6",
@@ -94,8 +102,9 @@ export function AgrupamentosGroup({ product }: { product: string }) {
           )}
         ></div>
       </div>
+      )}
 
-      <Collapse in={isOpened}>
+      <Collapse in={semCabecalho || isOpened}>
         <div className="flex flex-col space-y-0.5">
           {projects.length === 0 ? (
             <p

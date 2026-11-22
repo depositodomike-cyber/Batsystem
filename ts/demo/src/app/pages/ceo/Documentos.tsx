@@ -578,7 +578,7 @@ export default function Documentos() {
                     className={clsx(
                       "text-xs-plus rounded-lg px-3.5 py-1.5 font-medium transition-colors",
                       typeFilter === opt.id
-                        ? "dark:bg-dark-500 dark:text-dark-50 bg-white text-gray-800 shadow-sm"
+                        ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                         : "dark:text-dark-300 dark:hover:text-dark-100 text-gray-500 hover:text-gray-700",
                     )}
                   >
@@ -608,7 +608,7 @@ export default function Documentos() {
                     className={clsx(
                       "grid size-8 place-items-center rounded-lg transition-colors",
                       view === opt.id
-                        ? "dark:bg-dark-500 dark:text-dark-50 bg-white text-gray-800 shadow-sm"
+                        ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                         : "dark:text-dark-300 dark:hover:text-dark-100 text-gray-500 hover:text-gray-700",
                     )}
                   >

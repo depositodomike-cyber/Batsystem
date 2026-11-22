@@ -379,7 +379,7 @@ export function NotaMemoriaModal({
                                 className={clsx(
                                   "text-xs-plus flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors",
                                   modo === m
-                                    ? "dark:bg-dark-600 dark:text-dark-50 bg-white text-gray-800 shadow-sm"
+                                    ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                                     : "dark:text-dark-300 text-gray-500",
                                 )}
                               >

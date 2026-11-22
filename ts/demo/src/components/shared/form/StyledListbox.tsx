@@ -144,7 +144,7 @@ const StyledListbox: ListboxComponentType = forwardRef((props, ref) => {
                           "relative cursor-pointer py-2 pr-10 pl-4 outline-hidden transition-colors select-none rtl:pr-4 rtl:pl-10",
                           active && !selected && "dark:bg-dark-600 bg-gray-100",
                           selected
-                            ? "bg-primary-600 dark:bg-primary-500 text-white"
+                            ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                             : "dark:text-dark-100 text-gray-800",
                         )
                       }

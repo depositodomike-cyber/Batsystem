@@ -333,7 +333,7 @@ function buildChart(chart: DashboardChart, isDark: boolean) {
       plotOptions: {
         bar: {
           horizontal: chart.horizontal ?? false,
-          borderRadius: 6,
+          borderRadius: 1,
           borderRadiusApplication: "end",
           columnWidth: "55%",
         },

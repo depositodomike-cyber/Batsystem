@@ -264,7 +264,7 @@ function TabButton({
       className={clsx(
         "flex flex-1 items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 text-xs font-medium transition-colors",
         active
-          ? "border-primary-500 text-primary-600 dark:text-primary-400"
+          ? "border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
           : "dark:text-dark-300 dark:hover:text-dark-100 border-transparent text-gray-500 hover:text-gray-800",
       )}
     >

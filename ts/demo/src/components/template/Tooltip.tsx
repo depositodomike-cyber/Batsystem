@@ -7,7 +7,7 @@ export default function Tooltip() {
       opacity={1}
       style={{
         padding: "0.3rem 0.75rem",
-        borderRadius: "0.5rem",
+        borderRadius: "1px",
         zIndex: 1000,
       }}
     />

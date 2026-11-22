@@ -125,7 +125,7 @@ export function MenuItem({
             return clsx(
               ITEM_CLASS,
               on
-                ? "text-primary-600 dark:text-primary-400"
+                ? "text-primary-600 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
                 : ITEM_IDLE_CLASS,
             );
           }}

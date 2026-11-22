@@ -225,7 +225,7 @@ export function UploadModal({ isOpen, close, onMinimize, payload }: Props) {
                 className={clsx(
                   "text-xs-plus inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2.5 font-medium transition-colors",
                   aba === id
-                    ? "border-primary-500 text-primary-600 dark:text-primary-400"
+                    ? "border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-500/10"
                     : "dark:text-dark-300 dark:hover:text-dark-100 border-transparent text-gray-500 hover:text-gray-800",
                 )}
               >

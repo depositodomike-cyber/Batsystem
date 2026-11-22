@@ -219,7 +219,7 @@ export function ContratoBar({
               className={clsx(
                 "rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors",
                 ativo
-                  ? "bg-primary-500 text-white"
+                  ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                   : "text-gray-500 dark:text-dark-300",
               )}
             >
@@ -291,7 +291,7 @@ export function SecaoModulos({
                   className={clsx(
                     "flex size-9 shrink-0 items-center justify-center rounded-lg",
                     ativo
-                      ? "bg-primary-500 text-white"
+                      ? "bg-primary-500/15 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
                       : "bg-gray-100 text-gray-500 dark:bg-dark-600 dark:text-dark-200",
                   )}
                 >
@@ -376,7 +376,7 @@ function ModuloConfigBody({
                 className={clsx(
                   "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
                   ativo
-                    ? "border-primary-500 bg-primary-500 text-white"
+                    ? "border-primary-500/40 bg-primary-500/15 text-primary-600 dark:border-primary-500/40 dark:bg-primary-500/15 dark:text-primary-400"
                     : "border-gray-200 bg-white text-gray-600 hover:border-gray-300 dark:border-dark-500 dark:bg-dark-700 dark:text-dark-200",
                   desabilitado && "cursor-not-allowed opacity-40",
                 )}

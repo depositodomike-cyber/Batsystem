@@ -16,6 +16,9 @@ import {
   type ContextoFerramenta,
   type Ferramenta,
   type NivelRisco,
+  nivelPadrao,
+  type CategoriaFerramenta,
+  type NivelFerramenta,
 } from './ferramenta';
 
 /** Teto do texto devolvido ao modelo por chamada — protege o contexto. */
@@ -63,20 +66,34 @@ export class RegistroFerramentasService {
     /** Opcional pelo mesmo motivo: ações do chat (e-mail, agenda, regras). */
     acoes?: FerramentasAcoes,
   ) {
-    for (const f of [
-      ...leitura.todas(),
-      ...web.todas(),
-      ...conectores.todas(),
-      ...geracao.todas(),
-      ...escrita.todas(),
-      ...(desktop?.todas() ?? []),
-      ...(acoes?.todas() ?? []),
-    ]) {
-      this.registrar(f);
+    // A categoria vem da própria ferramenta ou, se ela não declara, do arquivo
+    // que a fornece — o catálogo continua sendo um só (este registro).
+    const fontes: [Ferramenta[], CategoriaFerramenta][] = [
+      [leitura.todas(), 'memoria'],
+      [web.todas(), 'web'],
+      [conectores.todas(), 'conectores'],
+      [geracao.todas(), 'geracao'],
+      [escrita.todas(), 'memoria'],
+      [desktop?.todas() ?? [], 'desktop'],
+      [acoes?.todas() ?? [], 'acoes'],
+    ];
+    for (const [lista, categoria] of fontes) {
+      for (const f of lista) this.registrar(f, categoria);
     }
   }
 
-  private registrar(f: Ferramenta): void {
+  /** Categoria e nível de uma ferramenta (descoberta progressiva). */
+  classificacao(nome: string): { categoria: CategoriaFerramenta; nivel: NivelFerramenta } | undefined {
+    const f = this.ferramentas.get(nome);
+    if (!f) return undefined;
+    const categoria = f.categoria ?? this.categoriaPadrao.get(nome) ?? 'memoria';
+    return { categoria, nivel: f.nivel ?? nivelPadrao(categoria) };
+  }
+
+  private readonly categoriaPadrao = new Map<string, CategoriaFerramenta>();
+
+  private registrar(f: Ferramenta, categoria: CategoriaFerramenta): void {
+    this.categoriaPadrao.set(f.nome, categoria);
     if (this.ferramentas.has(f.nome)) {
       throw new Error(`Ferramenta registrada duas vezes: ${f.nome}`);
     }

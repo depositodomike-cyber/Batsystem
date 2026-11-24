@@ -187,6 +187,10 @@ interface Cenario {
   tamanhoResultado: number;
   turnos: Turno[];
   limites?: Partial<typeof LIMITES_PADRAO>;
+  /** Plano citado (padrão: as ferramentas que os turnos usam). */
+  plano?: string[];
+  /** Turnos quando a descoberta progressiva está ligada (ex.: precisa carregar uma categoria). */
+  turnosProgressivo?: Turno[];
 }
 
 const RESPOSTA = 'Resposta final consolidada com as fontes.';
@@ -261,8 +265,25 @@ const CENARIOS: Cenario[] = [
   },
 ];
 
+CENARIOS.push({
+  // O plano errou: não citou a web. Com a descoberta progressiva, o modelo
+  // precisa de um turno a mais para carregar a categoria.
+  nome: 'plano_incompleto',
+  pedido: 'O que mudou na regulação de drones este mês?',
+  tamanhoResultado: 4000,
+  plano: ['buscar_memoria'],
+  turnos: [{ chamadas: [{ nome: 'buscar_web', entrada: { consulta: 'regulação drones' } }] }, { texto: RESPOSTA }],
+  turnosProgressivo: [
+    { chamadas: [{ nome: 'carregar_ferramentas', entrada: { categoria: 'web' } }] },
+    { chamadas: [{ nome: 'buscar_web', entrada: { consulta: 'regulação drones' } }] },
+    { texto: RESPOSTA },
+  ],
+});
+
 /** BENCH_SEM_COMPACTACAO=1 desliga a compactação (para comparar). */
 const SEM_COMPACTACAO = process.env.BENCH_SEM_COMPACTACAO === '1';
+/** BENCH_PROGRESSIVAS=1 liga a descoberta progressiva de ferramentas (plano = ferramentas que o cenário usa). */
+const PROGRESSIVAS = process.env.BENCH_PROGRESSIVAS === '1';
 
 function respostaDoModelo(t: Turno, n: number): Params {
   if (t.chamadas?.length) {
@@ -296,7 +317,8 @@ async function rodarCenario(c: Cenario): Promise<ResultadoCenario> {
   const saidas: number[] = [];
   let turnoModelo = 0;
   roteiro = (n) => {
-    const t = c.turnos[Math.min(turnoModelo++, c.turnos.length - 1)];
+    const turnos = PROGRESSIVAS && c.turnosProgressivo ? c.turnosProgressivo : c.turnos;
+    const t = turnos[Math.min(turnoModelo++, turnos.length - 1)];
     const r = respostaDoModelo(t, n);
     const saida = (r.usage as { output_tokens: number }).output_tokens;
     saidas.push(saida);
@@ -323,7 +345,10 @@ async function rodarCenario(c: Cenario): Promise<ResultadoCenario> {
       ...LIMITES_PADRAO,
       ...c.limites,
       ...(SEM_COMPACTACAO ? { limiarCompactacao: Number.POSITIVE_INFINITY } : {}),
+      ferramentasProgressivas: PROGRESSIVAS,
     },
+    // O que o planejador teria citado: as ferramentas que o cenário usa.
+    ferramentasDoPlano: c.plano ?? [...new Set(c.turnos.flatMap((t) => (t.chamadas ?? []).map((x) => x.nome)))],
   });
   const medidas = simular(capturados, saidas);
   const soma = (k: keyof Medida) => medidas.reduce((s, m) => s + m[k], 0);

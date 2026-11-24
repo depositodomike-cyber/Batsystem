@@ -379,3 +379,15 @@ describe('ferramentas de leitura', () => {
     expect(ai.completar).not.toHaveBeenCalled();
   });
 });
+
+describe('classificação das ferramentas (descoberta progressiva)', () => {
+  it('categoria declarada ou herdada do arquivo, nível padrão pela categoria', () => {
+    const { registro } = montar();
+    expect(registro.classificacao('buscar_memoria')).toEqual({ categoria: 'memoria', nivel: 'essencial' });
+    expect(registro.classificacao('buscar_web')).toEqual({ categoria: 'web', nivel: 'contextual' });
+    expect(registro.classificacao('consultar_agente')).toEqual({ categoria: 'agentes', nivel: 'contextual' });
+    expect(registro.classificacao('gerar_ata')).toEqual({ categoria: 'geracao', nivel: 'contextual' });
+    expect(registro.classificacao('salvar_no_repositorio')).toEqual({ categoria: 'memoria', nivel: 'contextual' });
+    expect(registro.classificacao('inexistente')).toBeUndefined();
+  });
+});

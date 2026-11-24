@@ -432,6 +432,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
             ? { ...LIMITES_PADRAO, maxTurnos: 2, maxChamadas: 1 }
             : plano.etapas.some((e) => e.ferramenta?.startsWith('desktop_')) ? LIMITES_DESKTOP : undefined,
           ...(comando ? { primeiraChamada: { id: 'comando_direto', nome: comando.chamada.nome, entrada: comando.chamada.entrada } } : {}),
+          ferramentasDoPlano: plano.etapas.map((e) => e.ferramenta).filter((f): f is string => !!f),
         });
         await this.desfecho(
           { id: execucao.id, pedido: texto, repositorioId: p.repositorioId },

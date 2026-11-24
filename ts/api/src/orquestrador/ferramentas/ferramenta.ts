@@ -79,6 +79,16 @@ export interface Ferramenta<S extends z.ZodType = z.ZodType> {
    * parecer "atenção" e o motivo, mesmo que o revisor diga "seguir".
    */
   avisarComDadosExternos?: string;
+  /**
+   * Categoria (descoberta progressiva). Quando a ferramenta não declara, o
+   * registro usa a do arquivo que a fornece (web, conectores, ações…).
+   */
+  categoria?: CategoriaFerramenta;
+  /**
+   * `essencial`: sempre oferecida; `contextual`: quando a intenção pede;
+   * `especializada`: só quando a execução precisa. Padrão pela categoria.
+   */
+  nivel?: NivelFerramenta;
   executar(entrada: z.output<S>, ctx: ContextoFerramenta): Promise<SaidaFerramenta>;
   /**
    * Frase que o usuário lê no pedido de aprovação ("Salvar 'Plano.md' no
@@ -110,6 +120,35 @@ export interface Ferramenta<S extends z.ZodType = z.ZodType> {
   redigir?(entrada: z.output<S>): Record<string, unknown>;
   /** Versão da saída que pode ser gravada na etapa (SR-40/GA-04). */
   redigirSaida?(conteudo: string): string;
+}
+
+export type CategoriaFerramenta =
+  | 'memoria'
+  | 'web'
+  | 'agentes'
+  | 'conectores'
+  | 'acoes'
+  | 'desktop'
+  | 'geracao';
+
+export type NivelFerramenta = 'essencial' | 'contextual' | 'especializada';
+
+/** Para que serve cada categoria (o que o modelo lê ao pedir mais ferramentas). */
+export const DESCRICAO_CATEGORIA: Record<CategoriaFerramenta, string> = {
+  memoria: 'memória e Repositório do usuário',
+  web: 'pesquisa e leitura de páginas na internet',
+  agentes: 'especialistas (agentes) para consultar',
+  conectores: 'ler e-mails, agenda e Drive conectados',
+  acoes: 'enviar e-mails, criar eventos e regras (pedem aprovação)',
+  desktop: 'agir no computador do usuário (pedem aprovação)',
+  geracao: 'gerar textos, atas e artigos',
+};
+
+/** Nível padrão de cada categoria. */
+export function nivelPadrao(c: CategoriaFerramenta): NivelFerramenta {
+  if (c === 'memoria') return 'essencial';
+  if (c === 'acoes' || c === 'desktop') return 'especializada';
+  return 'contextual';
 }
 
 /**

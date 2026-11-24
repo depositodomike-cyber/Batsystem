@@ -81,6 +81,7 @@ export class FerramentasLeitura {
   private buscarMemoria() {
     return definirFerramenta({
       nome: 'buscar_memoria',
+      categoria: 'memoria',
       descricao:
         'Busca na memória do usuário: notas do vault, documentos do Repositório da organização e fatos do Perfil Pessoal. ' +
         'Use para qualquer pergunta sobre o que o usuário sabe, anotou, decidiu ou guardou. ' +
@@ -126,6 +127,7 @@ export class FerramentasLeitura {
   private buscarWeb() {
     return definirFerramenta({
       nome: 'buscar_web',
+      categoria: 'web',
       dadosExternos: true,
       descricao:
         'Pesquisa na internet e devolve um resumo com as páginas citadas. ' +
@@ -165,6 +167,7 @@ export class FerramentasLeitura {
   private listarAgentes() {
     return definirFerramenta({
       nome: 'listar_agentes',
+      categoria: 'agentes',
       descricao:
         'Lista os agentes especialistas disponíveis para este usuário, com id, @menção e quando usar cada um. ' +
         'Use antes de consultar_agente quando não souber qual especialista combina com a tarefa.',
@@ -189,6 +192,7 @@ export class FerramentasLeitura {
   private consultarAgente() {
     return definirFerramenta({
       nome: 'consultar_agente',
+      categoria: 'agentes',
       descricao:
         'Faz uma pergunta a um agente especialista e devolve a resposta dele. ' +
         'Passe no contexto o material que o agente precisa (ex.: trechos vindos de buscar_memoria ou a resposta de outro agente): ' +

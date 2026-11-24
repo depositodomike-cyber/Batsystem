@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 import { AiService } from '@/ai/ai.service';
 import type { LlmUsage } from '@/ai/providers';
@@ -19,6 +20,13 @@ import type { ModeloUsado } from '@/ai/alfred/tipos';
 import { comDetalheExecucao } from '@/ai/contexto-execucao';
 import { somarUsage } from '@/ai/uso-llm';
 import { diagnosticarExecucao, type SinalDesperdicio } from './diagnostico';
+import {
+  chamadasNoHistorico,
+  definicaoCarregar,
+  NOME_CARREGAR,
+  selecionarFerramentas,
+} from './ferramentas-progressivas';
+import type { CategoriaFerramenta } from './ferramentas/ferramenta';
 import {
   compactarResultados,
   DEFINICAO_RELER,
@@ -45,6 +53,11 @@ export interface Limites {
    * tarde quando o cache do provedor está ativo (ver compactacao.ts).
    */
   limiarCompactacao?: number;
+  /**
+   * Descoberta progressiva de ferramentas (ver ferramentas-progressivas.ts).
+   * Só vale com as ferramentas do plano conhecidas; desligada por padrão.
+   */
+  ferramentasProgressivas?: boolean;
 }
 
 export const LIMITES_PADRAO: Limites = {
@@ -124,6 +137,8 @@ export interface EstadoExecutor {
   etapaPorChamada?: Record<string, string>;
   /** Quantas compactações a execução já teve. */
   compactacoes?: number;
+  /** Categorias de ferramenta que o modelo pediu para abrir (descoberta progressiva). */
+  categoriasCarregadas?: string[];
   /** O turno parado: resultados já prontos (null = aguardando) e as pendências. */
   pendente?: {
     blocos: (BlocoConversa | null)[];
@@ -331,6 +346,8 @@ interface ExecucaoCtx {
    * Passa pela mesma política/aprovação/gateway de qualquer chamada.
    */
   primeiraChamada?: ChamadaFerramenta;
+  /** Ferramentas citadas pelo plano (descoberta progressiva). */
+  ferramentasDoPlano?: string[];
 }
 
 /**
@@ -353,6 +370,8 @@ export class ExecutorService {
     private readonly auditoria: AuditoriaService,
     private readonly politica: PoliticaExecucaoService,
     private readonly revisor: RevisorSegurancaService,
+    /** Flags (ex.: ORQUESTRADOR_FERRAMENTAS_PROGRESSIVAS); ausente nos specs. */
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async executar(p: {
@@ -365,9 +384,11 @@ export class ExecutorService {
     aoCheckpoint?: AoCheckpoint;
     limites?: Limites;
     primeiraChamada?: ChamadaFerramenta;
+    ferramentasDoPlano?: string[];
   }): Promise<ResultadoExecutor> {
     const exec = await this.contexto(p);
     exec.primeiraChamada = p.primeiraChamada;
+    exec.ferramentasDoPlano = p.ferramentasDoPlano;
     return this.loop(exec, estadoInicial(p.mensagens), { entrada: 0, saida: 0 });
   }
 
@@ -447,7 +468,12 @@ export class ExecutorService {
       plano: p.plano,
       aoEtapa: p.aoEtapa,
       aoCheckpoint: p.aoCheckpoint,
-      limites: p.limites ?? LIMITES_PADRAO,
+      limites: {
+        ...(p.limites ?? LIMITES_PADRAO),
+        ferramentasProgressivas:
+          p.limites?.ferramentasProgressivas ??
+          this.config?.get<string>('ORQUESTRADOR_FERRAMENTAS_PROGRESSIVAS', 'false').trim() === 'true',
+      },
       pode: await this.politica.permissoesDe(p.ctx.user),
     };
   }
@@ -601,13 +627,29 @@ export class ExecutorService {
       // Conversa restrita ao repositório: nada de web nem de contas conectadas.
       .filter((f) => !(ctx.somenteRepositorio && f.dadosExternos))
       .map((f) => f.nome);
-    const definicoesBase = this.registro.definicoes(permitidas);
-    // `reler_resultado` só aparece depois que algo foi compactado (é interna
-    // ao executor: lê o estado desta execução, nada além).
-    const definicoes = () =>
-      estado.resultadosCompletos && Object.keys(estado.resultadosCompletos).length
-        ? [...definicoesBase, DEFINICAO_RELER]
-        : definicoesBase;
+    // Descoberta progressiva só com o plano conhecido e fora do caminho rápido
+    // (retomadas e comandos diretos levam o conjunto completo, como antes).
+    const progressiva =
+      !!limites.ferramentasProgressivas && !!exec.ferramentasDoPlano && !exec.primeiraChamada;
+    const definicoes = () => {
+      let base = this.registro.definicoes(permitidas);
+      if (progressiva) {
+        const { visiveis, escondidas } = selecionarFerramentas({
+          permitidas,
+          classificar: (n) => this.registro.classificacao(n),
+          doPlano: exec.ferramentasDoPlano ?? [],
+          noHistorico: chamadasNoHistorico(estado.mensagens),
+          carregadas: estado.categoriasCarregadas ?? [],
+        });
+        base = this.registro.definicoes(visiveis);
+        if (escondidas.size) base = [...base, definicaoCarregar(escondidas)];
+      }
+      // `reler_resultado` só aparece depois que algo foi compactado (é interna
+      // ao executor: lê o estado desta execução, nada além).
+      return estado.resultadosCompletos && Object.keys(estado.resultadosCompletos).length
+        ? [...base, DEFINICAO_RELER]
+        : base;
+    };
     const fontes = new Map<string, Fonte>(estado.fontes);
     const usadas = new Set(estado.usadas);
     let ultimoModelo: ModeloUsado | undefined;
@@ -724,6 +766,18 @@ export class ExecutorService {
     const { ctx } = exec;
     if (!dentroDaCota) {
       return erro(c.id, 'Limite de chamadas desta execução atingido. Responda com o que já tem.');
+    }
+    // Pedido de mais ferramentas: só muda o que o próximo turno oferece. As
+    // ferramentas continuam sujeitas à permissão e à política, chamada a chamada.
+    if (c.nome === NOME_CARREGAR) {
+      const categoria = String(c.entrada.categoria ?? '') as CategoriaFerramenta;
+      const nomes = this.registro
+        .perfis()
+        .filter((f) => exec.pode(f.permissao) && this.registro.classificacao(f.nome)?.categoria === categoria)
+        .map((f) => f.nome);
+      if (!nomes.length) return erro(c.id, `Categoria indisponível: "${categoria}".`);
+      estado.categoriasCarregadas = [...new Set([...(estado.categoriasCarregadas ?? []), categoria])];
+      return { tipo: 'resultado', idChamada: c.id, conteudo: `Ferramentas carregadas: ${nomes.join(', ')}.` };
     }
     // Releitura de um resultado compactado: lê o estado desta execução, sem
     // etapa nova nem política (não sai nada do Oracle, não age em nada).

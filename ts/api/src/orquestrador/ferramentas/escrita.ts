@@ -31,6 +31,8 @@ export class FerramentasEscrita {
   private salvarNoRepositorio() {
     return definirFerramenta({
       nome: 'salvar_no_repositorio',
+      // Escrita: só quando o plano ou o modelo pedir (a memória essencial é a leitura).
+      nivel: 'contextual',
       descricao:
         'Salva um documento em Markdown no Repositório da organização, onde fica disponível para toda a organização e para a IA. ' +
         'Use só quando o usuário pedir para salvar, guardar ou registrar algo. O usuário precisa aprovar antes: ' +

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 import path from "path";
+import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 
 /**
@@ -37,6 +38,41 @@ function baseAwareAbsoluteAssets(): Plugin {
   };
 }
 
+/**
+ * Worker do Vosk (ativação por voz) como ARQUIVO próprio: `/wake/vosk-worker.js`.
+ *
+ * O vosk-browser embute o worker em base64 e o abre por `blob:`, que herda o
+ * CSP da página. O código dele (Emscripten/embind) gera funções em tempo de
+ * execução, o que exige 'unsafe-eval' — proibido no CSP do Oracle Desktop.
+ * Servido como arquivo, o worker recebe um CSP só dele (desktop/src/main/
+ * protocolo.ts), e o resto do app continua sem eval. Ver
+ * src/components/template/PromptBar/useWakeWord.ts.
+ */
+function voskWorker(): Plugin {
+  const ARQUIVO = "wake/vosk-worker.js";
+  let codigo: string | null = null;
+  const ler = () => {
+    if (codigo) return codigo;
+    const src = readFileSync(path.join(__dirname, "node_modules/vosk-browser/dist/vosk.js"), "utf8");
+    const m = src.match(/createBase64WorkerFactory\('([A-Za-z0-9+/=]+)'/);
+    if (!m) throw new Error("vosk-browser: worker embutido não encontrado (a versão mudou?)");
+    codigo = Buffer.from(m[1], "base64").toString("latin1");
+    return codigo;
+  };
+  return {
+    name: "vosk-worker",
+    configureServer(server) {
+      server.middlewares.use("/" + ARQUIVO, (_req, res) => {
+        res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+        res.end(ler());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: ARQUIVO, source: ler() });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -46,6 +82,7 @@ export default defineConfig({
     svgr(),
     tailwindcss(),
     baseAwareAbsoluteAssets(),
+    voskWorker(),
   ],
   resolve: {
     alias: {

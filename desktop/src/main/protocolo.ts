@@ -63,6 +63,23 @@ export const CSP = [
   "form-action 'self'",
 ].join("; ");
 
+/** Worker do Vosk (ativação por voz), servido como arquivo próprio pelo build do ts/demo. */
+export const CAMINHO_WORKER_VOSK = "/wake/vosk-worker.js";
+
+/**
+ * CSP SÓ do worker do Vosk. O código dele (Emscripten/embind) gera funções em
+ * tempo de execução e precisa de 'unsafe-eval'; sem isso o worker morre calado
+ * e a ativação por voz fica "carregando" para sempre. Um worker servido por URL
+ * usa o CSP da própria resposta, então o eval fica restrito a este arquivo
+ * estático do app (sem DOM, sem rede além da própria origem) e o CSP da página
+ * continua sem eval (GD-04).
+ */
+export const CSP_WORKER_VOSK = [
+  "default-src 'none'",
+  "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' data: blob:",
+  "connect-src 'self' data: blob:",
+].join("; ");
+
 const TIPOS: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -122,7 +139,7 @@ export function servirRenderer(): void {
     const headers = new Headers(resp.headers);
     const tipo = TIPOS[path.extname(arquivo).toLowerCase()];
     if (tipo) headers.set("Content-Type", tipo);
-    headers.set("Content-Security-Policy", CSP);
+    headers.set("Content-Security-Policy", url.pathname === CAMINHO_WORKER_VOSK ? CSP_WORKER_VOSK : CSP);
     headers.set("X-Content-Type-Options", "nosniff");
     if (arquivo === indice) headers.set("Cache-Control", "no-cache");
     return new Response(resp.body, {

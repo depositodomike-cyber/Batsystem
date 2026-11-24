@@ -57,6 +57,31 @@ async function modeloExiste(url: string): Promise<boolean> {
   }
 }
 
+/**
+ * Cria o modelo do Vosk com o worker servido como arquivo (`/wake/vosk-worker.js`,
+ * gerado pelo plugin `voskWorker` do vite.config) em vez do `blob:` embutido.
+ *
+ * O worker do Vosk precisa de eval; por `blob:` ele herda o CSP da página, que
+ * no Oracle Desktop proíbe eval — o worker morria calado e o modelo nunca
+ * carregava (ponto âmbar para sempre). Como arquivo, ele tem um CSP só dele.
+ * O `new Model()` do vosk-browser cria o worker de forma síncrona, então a
+ * troca do construtor vale só para esta chamada.
+ */
+function criarModeloComWorkerProprio<T>(createModel: (url: string) => Promise<T>, url: string): Promise<T> {
+  const workerUrl = new URL(`${import.meta.env.BASE_URL}wake/vosk-worker.js`, window.location.origin).href;
+  const Original = window.Worker;
+  window.Worker = class extends Original {
+    constructor(_url: string | URL, opts?: WorkerOptions) {
+      super(workerUrl, opts);
+    }
+  };
+  try {
+    return createModel(url);
+  } finally {
+    window.Worker = Original;
+  }
+}
+
 /** A fala inteira é só a palavra de ativação, com confiança suficiente? */
 function falaEhSoAPalavra(palavras: PalavraVosk[] | undefined): boolean {
   if (!palavras?.length || palavras.length > 2) return false;
@@ -123,7 +148,7 @@ export function useWakeWord({
         if (!(await modeloExiste(url))) throw new Error("modelo-ausente");
 
         const { createModel } = await import("vosk-browser");
-        const model = await createModel(url);
+        const model = await criarModeloComWorkerProprio(createModel, url);
         if (!vivo) {
           model.terminate();
           return;

@@ -58,6 +58,49 @@ const nivel = (v: unknown, padrao: Nivel = 'informativo'): Nivel =>
   NIVEIS.includes(v as Nivel) ? (v as Nivel) : padrao;
 const ORDEM_NIVEL: Record<Nivel, number> = { atencao: 0, importante: 1, oportunidade: 2, informativo: 3 };
 
+export type FormatoDia = 'pesado' | 'normal' | 'livre';
+
+/**
+ * Formato do dia só pela agenda de hoje (skill "morning"): pesado = 5h+ em
+ * compromissos ou 3+ em sequência; livre = no máximo um compromisso curto.
+ */
+export function formatoDoDia(agenda: ItemAgenda[]): { formato: FormatoDia; minutos: number; sequencia: number } {
+  const hoje = agenda
+    .filter((a) => a.dia === 'hoje' && !a.evento.diaInteiro)
+    .map((a) => ({ ini: new Date(a.evento.inicio).getTime(), fim: new Date(a.evento.fim).getTime() }))
+    .sort((a, b) => a.ini - b.ini);
+  // Minutos ocupados, sem contar sobreposição duas vezes.
+  let minutos = 0;
+  let ate = -Infinity;
+  for (const e of hoje) {
+    const ini = Math.max(e.ini, ate);
+    if (e.fim > ini) minutos += (e.fim - ini) / 60_000;
+    ate = Math.max(ate, e.fim);
+  }
+  // Maior sequência: o próximo começa até 15 min depois do fim do anterior.
+  let sequencia = hoje.length ? 1 : 0;
+  let atual = 1;
+  let fimBloco = hoje[0]?.fim ?? 0;
+  for (let i = 1; i < hoje.length; i++) {
+    if (hoje[i].ini - fimBloco <= 15 * 60_000) {
+      atual++;
+      fimBloco = Math.max(fimBloco, hoje[i].fim);
+    } else {
+      atual = 1;
+      fimBloco = hoje[i].fim;
+    }
+    sequencia = Math.max(sequencia, atual);
+  }
+  minutos = Math.round(minutos);
+  const formato: FormatoDia =
+    minutos >= 300 || sequencia >= 3
+      ? 'pesado'
+      : hoje.length === 0 || (hoje.length === 1 && minutos <= 60)
+        ? 'livre'
+        : 'normal';
+  return { formato, minutos, sequencia };
+}
+
 export interface GerarParams {
   empresaId: string;
   usuarioId: string;
@@ -318,6 +361,12 @@ export class BriefingService {
           (e.participantes ? ` · ${e.participantes} participantes` : ''),
       );
     }
+    const fd = formatoDoDia(base.dados.agenda);
+    L.push(
+      `FORMATO DO DIA (só a agenda de hoje): ${fd.formato} — ` +
+        `${Math.floor(fd.minutos / 60)}h${String(fd.minutos % 60).padStart(2, '0')} em compromissos, ` +
+        `maior sequência: ${fd.sequencia} compromisso(s)`,
+    );
 
     L.push('\nE-MAILS (últimas 48h, caixa de entrada):');
     if (!f.emails.length) L.push('(nenhum)');
@@ -391,7 +440,7 @@ export class BriefingService {
     f: FontesBriefing,
   ): BriefingDados {
     const { dados, refs } = base;
-    dados.sintese = str(s.sintese, 300);
+    dados.sintese = str(s.sintese, 300) || this.manchetePadrao(dados);
 
     // Agenda: todos os de hoje ficam (são fatos do dia); a IA anota.
     const anotados = new Set<string>();
@@ -560,8 +609,39 @@ export class BriefingService {
         nivel: 'informativo' as const,
       };
     });
+    dados.sintese = this.manchetePadrao(dados);
     dados.roteiro = this.roteiroPadrao(dados);
     return dados;
+  }
+
+  /** Manchete sem IA: nomeia o formato do dia (nunca julga). */
+  private manchetePadrao(d: BriefingDados): string {
+    const en = d.idioma === 'en';
+    const nome = d.nome ? `, ${d.nome}` : '';
+    if (d.periodo === 'noite') {
+      const pendentes = d.agenda.filter((a) => a.dia === 'amanha').length;
+      return en
+        ? `The day is closing${nome}${pendentes ? ` — tomorrow has ${pendentes} on the calendar` : ''}.`
+        : `O dia está fechando${nome}${pendentes ? ` — amanhã tem ${pendentes} na agenda` : ''}.`;
+    }
+    const { formato } = formatoDoDia(d.agenda);
+    if (formato === 'livre') {
+      return en ? `The whole day is yours${nome}.` : `O dia inteiro é seu${nome}.`;
+    }
+    if (formato === 'pesado') {
+      const ultimo = d.agenda
+        .filter((a) => a.dia === 'hoje' && !a.evento.diaInteiro)
+        .reduce((m, a) => Math.max(m, new Date(a.evento.fim).getTime()), 0);
+      const hora = new Date(ultimo).toLocaleTimeString(en ? 'en-US' : 'pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: d.fuso,
+      });
+      return en
+        ? `A steady climb until ${hora}${nome}, then the day opens up.`
+        : `Uma subida firme até as ${hora}${nome}, depois o dia se abre.`;
+    }
+    return en ? `A few meetings today${nome} — the rest of the day is yours.` : `Algumas reuniões hoje${nome} — o resto do dia é seu.`;
   }
 
   private roteiroPadrao(d: BriefingDados): SegmentoRoteiro[] {
@@ -569,7 +649,11 @@ export class BriefingService {
     const out: SegmentoRoteiro[] = [];
     const saud =
       d.periodo === 'noite' ? (en ? 'Good evening' : 'Boa noite') : en ? 'Good morning' : 'Bom dia';
-    out.push({ secao: 'abertura', refs: [], texto: `${saud}${d.nome ? `, ${d.nome}` : ''}.` });
+    out.push({
+      secao: 'abertura',
+      refs: [],
+      texto: `${saud}${d.nome ? `, ${d.nome}` : ''}.${d.sintese ? ` ${d.sintese}` : ''}`,
+    });
     if (d.clima) {
       out.push({
         secao: 'clima',
@@ -600,8 +684,8 @@ export class BriefingService {
         secao: 'noticias',
         refs: d.noticias.map((n) => n.ref),
         texto: en
-          ? `I picked ${d.noticias.length} news stories for you; they are on the screen.`
-          : `Separei ${d.noticias.length} notícias para você; estão na tela.`,
+          ? `There are ${d.noticias.length} news stories on the screen.`
+          : `Há ${d.noticias.length} notícias na tela.`,
       });
     }
     out.push({

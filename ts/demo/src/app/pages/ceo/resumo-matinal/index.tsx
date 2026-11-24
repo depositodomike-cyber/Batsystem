@@ -655,7 +655,13 @@ export default function ResumoMatinal() {
 
         {fase === "pronto" && vazio && (
           <p className="dark:text-dark-300 mt-12 text-center text-sm text-gray-500">
-            Nada pedindo sua atenção agora. Aproveite o dia.
+            {periodo === "noite"
+              ? en
+                ? "Nothing needs you tonight. Enjoy your evening."
+                : "Nada precisa de você esta noite. Aproveite a noite."
+              : en
+                ? "Nothing needs you this morning. Enjoy the day."
+                : "Nada precisa de você esta manhã. Aproveite o dia."}
           </p>
         )}
 

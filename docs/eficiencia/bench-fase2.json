@@ -1,0 +1,46 @@
+[
+  {
+    "cenario": "investigacao_paralela",
+    "chamadasModelo": 2,
+    "execucoesFerramenta": 3,
+    "tokensEntrada": 12647,
+    "tokensCacheLeitura": 3957,
+    "tokensCacheGravacao": 8690,
+    "tokensSaida": 191,
+    "custoUsd": 0.024426,
+    "respostaCorreta": true
+  },
+  {
+    "cenario": "execucao_longa",
+    "chamadasModelo": 8,
+    "execucoesFerramenta": 7,
+    "tokensEntrada": 121564,
+    "tokensCacheLeitura": 99101,
+    "tokensCacheGravacao": 22463,
+    "tokensSaida": 431,
+    "custoUsd": 0.080288,
+    "respostaCorreta": true
+  },
+  {
+    "cenario": "repeticao",
+    "chamadasModelo": 3,
+    "execucoesFerramenta": 2,
+    "tokensEntrada": 14328,
+    "tokensCacheLeitura": 8724,
+    "tokensCacheGravacao": 5604,
+    "tokensSaida": 131,
+    "custoUsd": 0.017065,
+    "respostaCorreta": true
+  },
+  {
+    "cenario": "conversa_continuada",
+    "chamadasModelo": 2,
+    "execucoesFerramenta": 1,
+    "tokensEntrada": 16379,
+    "tokensCacheLeitura": 7899,
+    "tokensCacheGravacao": 8480,
+    "tokensSaida": 71,
+    "custoUsd": 0.02349,
+    "respostaCorreta": true
+  }
+]

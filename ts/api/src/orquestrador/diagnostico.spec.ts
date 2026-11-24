@@ -52,3 +52,24 @@ describe('diagnóstico de desperdício', () => {
     expect(diagnosticarExecucao({ mensagens: [], usage: { entrada: 100_000, saida: 1 }, turnos: 5 })).toEqual([]);
   });
 });
+
+describe('plano fora do system (prompt caching)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { comPlano } = require('./executor.service') as typeof import('./executor.service');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { systemExecutor } = require('./prompts') as typeof import('./prompts');
+
+  it('o system do executor é o mesmo em qualquer execução', () => {
+    expect(systemExecutor()).toBe(systemExecutor());
+    expect(systemExecutor()).not.toContain('## PLANO');
+  });
+
+  it('o plano vira o primeiro bloco da primeira mensagem, sem mexer no estado', () => {
+    const msgs: MensagemComFerramentas[] = [{ papel: 'user', blocos: [{ tipo: 'texto', texto: 'pedido' }] }];
+    const r = comPlano('Objetivo: x', msgs);
+    expect(r[0].blocos[0]).toEqual({ tipo: 'texto', texto: '<plano>\nObjetivo: x\n</plano>' });
+    expect(r[0].blocos[1]).toEqual({ tipo: 'texto', texto: 'pedido' });
+    expect(msgs[0].blocos).toHaveLength(1);
+    expect(comPlano('', msgs)).toBe(msgs);
+  });
+});

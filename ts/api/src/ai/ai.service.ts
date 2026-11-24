@@ -228,7 +228,11 @@ export class AiService {
     return { id: squad.id, titulo: squad.title, texto };
   }
 
-  /** Monta o system prompt: persona do agente, ou nível-squad. Lê do catálogo no banco. */
+  /**
+   * Parte ESTÁVEL do system do chat de squad: persona do agente (ou nível-squad)
+   * + enquadramento. As conexões com o vault, que mudam a cada pergunta, entram
+   * depois das diretrizes (`chatStream`) para não quebrar o prefixo em cache.
+   */
   private async buildSystem(input: ChatInput): Promise<string> {
     // A resposta do squad pode ser salva como documento/nota na Memória: fecha
     // com o bloco de conexões, ligando-a às notas que já existem no vault.
@@ -242,11 +246,10 @@ export class AiService {
         },
       });
       if (agent) {
-        const conexoes = await this.buildConexoesContext(input);
         return `${agent.prompt}
 
 ---
-${PLATFORM_FRAMING}${conexoes}`;
+${PLATFORM_FRAMING}`;
       }
     }
 
@@ -254,11 +257,10 @@ ${PLATFORM_FRAMING}${conexoes}`;
     if (!persona) {
       throw new NotFoundException('Squad não encontrado.');
     }
-    const conexoes = await this.buildConexoesContext(input);
     return `${persona.texto}
 
 ---
-${PLATFORM_FRAMING}${conexoes}`;
+${PLATFORM_FRAMING}`;
   }
 
   /**
@@ -568,8 +570,11 @@ ${PLATFORM_FRAMING}${conexoes}`;
       throw new BadRequestException('Envie ao menos uma mensagem.');
     }
 
+    // Ordem pensada para o prompt caching: persona + enquadramento + diretrizes
+    // (estáveis) primeiro; os títulos do vault que mudam a cada pergunta, no fim.
     const base = await this.buildSystem(input);
-    const system = await this.comDiretrizes(input.empresaId, input.usuarioId, base);
+    const comRegras = await this.comDiretrizes(input.empresaId, input.usuarioId, base);
+    const system = comRegras + (await this.buildConexoesContext(input));
     const c = this.contexto({
       empresaId: input.empresaId,
       usuarioId: input.usuarioId,
@@ -579,7 +584,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
         system,
         textos: messages.map((m) => m.text),
         maxTokens: 4096,
-        diretrizesAplicadas: system !== base,
+        diretrizesAplicadas: comRegras !== base,
         ferramentas: [],
         resultadosDeFerramentas: [],
         precisaWeb: false,

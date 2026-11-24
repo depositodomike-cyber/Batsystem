@@ -639,9 +639,9 @@ describe('ExecutorService — checkpoints e retomada após queda', () => {
     expect(r.resposta).toBe('retomado');
     // A leitura do turno 1 não roda de novo; o modelo recebe o histórico com o resultado dela.
     expect(m.registro.executar).toHaveBeenCalledTimes(1);
-    // (O array é o mesmo objeto do loop: já inclui a resposta final no fim.)
+    // O que foi enviado no turno da resposta: pedido, chamada e resultado.
     const msgs = m.ai.completarComFerramentas.mock.calls.at(-1)[2].mensagens;
-    expect(msgs.map((x: { papel: string }) => x.papel)).toEqual(['user', 'assistant', 'user', 'assistant']);
+    expect(msgs.map((x: { papel: string }) => x.papel)).toEqual(['user', 'assistant', 'user']);
     expect(msgs[2].blocos[0]).toMatchObject({ idChamada: 'c1' });
     expect(r.fontes).toEqual(['Nota café']);
   });

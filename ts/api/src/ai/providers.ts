@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
+import { createHash } from 'node:crypto';
 import type { AiProvider } from '@prisma/client';
 import type { ProvedorLlm } from './alfred/tipos';
 import { descobertaOpenRouter } from './alfred/openrouter-descoberta';
@@ -214,6 +215,43 @@ function sanear<T extends LlmStreamParams | LlmCompleteParams>(p: T): T {
 /** Extrai o usage de uma resposta do SDK Anthropic (entrada = input + cache). */
 const anthropicUsage = usageAnthropic;
 
+const EFEMERO = { type: 'ephemeral' } as const;
+
+/**
+ * Prompt caching da Anthropic numa conversa com ferramentas. A renderização é
+ * tools → system → messages, e o cache é por prefixo exato até um breakpoint:
+ * - última definição de ferramenta: o prefixo das ferramentas é estável e é
+ *   reaproveitado mesmo por passos com outro system (planejador, executor);
+ * - (o system já leva o seu breakpoint em quem chama);
+ * - último bloco da última mensagem: cada turno do loop relê, do cache, toda a
+ *   conversa do turno anterior e só paga normal o que é novo.
+ * São 3 dos 4 breakpoints permitidos. Prefixos abaixo do mínimo do modelo
+ * simplesmente não são cacheados (sem erro).
+ */
+export function comCacheNasFerramentas(tools: Anthropic.Tool[]): Anthropic.Tool[] {
+  if (!tools.length) return tools;
+  const ultima = tools.length - 1;
+  return tools.map((t, i) => (i === ultima ? { ...t, cache_control: EFEMERO } : t));
+}
+
+export function comCacheNaUltimaMensagem(
+  mensagens: Anthropic.MessageParam[],
+): Anthropic.MessageParam[] {
+  if (!mensagens.length) return mensagens;
+  const ultima = mensagens[mensagens.length - 1];
+  const blocos: Anthropic.ContentBlockParam[] =
+    typeof ultima.content === 'string'
+      ? [{ type: 'text', text: ultima.content }]
+      : [...ultima.content];
+  const i = blocos.length - 1;
+  if (i < 0) return mensagens;
+  const alvo = blocos[i];
+  // Só blocos que aceitam breakpoint (thinking não aceita; não mandamos thinking).
+  if (!['text', 'tool_use', 'tool_result', 'image', 'document'].includes(alvo.type)) return mensagens;
+  blocos[i] = { ...alvo, cache_control: EFEMERO } as Anthropic.ContentBlockParam;
+  return [...mensagens.slice(0, -1), { ...ultima, content: blocos }];
+}
+
 /**
  * Recusa dos classificadores de segurança (Claude Opus 5 em diante): a chamada
  * volta 200, com `stop_reason: 'refusal'` e nenhum bloco de texto. Sem isto o
@@ -283,7 +321,7 @@ class AnthropicProvider implements LlmProvider {
     const msg = await client.messages.create({
       model,
       max_tokens: maxTokens,
-      system: [{ type: 'text', text: system }],
+      system: [{ type: 'text', text: system, cache_control: EFEMERO }],
       messages: [{ role: 'user', content: user }],
       // Ferramenta de servidor da Anthropic: a busca é executada pela própria
       // API e as páginas usadas voltam como citações nos blocos de texto.
@@ -342,10 +380,10 @@ class AnthropicProvider implements LlmProvider {
           cache_control: { type: 'ephemeral' },
         },
       ],
-      messages: mensagensAnthropic(mensagens),
+      messages: comCacheNaUltimaMensagem(mensagensAnthropic(mensagens)),
       ...(ferramentas.length
         ? {
-            tools: ferramentasAnthropic(ferramentas),
+            tools: comCacheNasFerramentas(ferramentasAnthropic(ferramentas)),
             tool_choice: escolhaAnthropic(params.escolha ?? 'auto'),
           }
         : {}),
@@ -421,6 +459,16 @@ class OpenAiProvider implements LlmProvider {
     return {};
   }
 
+  /**
+   * `prompt_cache_key` da OpenAI: requests com o mesmo valor tendem a cair na
+   * mesma máquina e reaproveitar o cache automático de prefixo. Vai um hash do
+   * system (nenhum dado legível). O OpenRouter não documenta o campo: lá fica
+   * desligado, sem simular suporte.
+   */
+  protected chaveCache(system: string): Record<string, unknown> {
+    return { prompt_cache_key: `oracle-${createHash('sha256').update(system).digest('hex').slice(0, 32)}` };
+  }
+
   async *streamChat(params: LlmStreamParams) {
     const { apiKey, model, system, messages, onUsage } = sanear(params);
     const extras = this.extras(model);
@@ -428,6 +476,7 @@ class OpenAiProvider implements LlmProvider {
     const stream = await client.chat.completions.create({
       ...extras,
       model,
+      ...this.chaveCache(system),
       stream: true,
       // Pede o bloco de usage no chunk final (senão o SDK não o inclui em stream).
       stream_options: { include_usage: true },
@@ -452,6 +501,7 @@ class OpenAiProvider implements LlmProvider {
     const res = await client.chat.completions.create({
       ...extras,
       model,
+      ...this.chaveCache(system),
       max_tokens: maxTokens,
       messages: [
         { role: 'system', content: system },
@@ -473,6 +523,7 @@ class OpenAiProvider implements LlmProvider {
     const res = await client.chat.completions.create({
       ...extras,
       model,
+      ...this.chaveCache(system),
       max_tokens: maxTokens,
       messages: mensagensOpenAi(system, mensagens),
       ...(ferramentas.length
@@ -563,6 +614,11 @@ export class ModeloNaoGratuitoError extends Error {
 class OpenRouterProvider extends OpenAiProvider {
   protected cliente(apiKey: string): OpenAI {
     return new OpenAI({ apiKey, baseURL: URL_OPENROUTER });
+  }
+
+  /** O OpenRouter não documenta `prompt_cache_key`: não mandamos. */
+  protected chaveCache(): Record<string, unknown> {
+    return {};
   }
 
   protected extras(model: string): Record<string, unknown> {

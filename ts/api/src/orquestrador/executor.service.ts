@@ -13,7 +13,7 @@ import { RegistroFerramentasService } from './ferramentas/registro.service';
 import type { ContextoFerramenta } from './ferramentas/ferramenta';
 import { AuditoriaService } from './auditoria.service';
 import { hashEntrada, PoliticaExecucaoService, type Decisao, type Pode } from './politica.service';
-import { systemExecutor } from './prompts';
+import { blocoPlano, systemExecutor } from './prompts';
 import { RevisorSegurancaService, type Parecer } from './revisor.service';
 import type { ModeloUsado } from '@/ai/alfred/tipos';
 import { comDetalheExecucao } from '@/ai/contexto-execucao';
@@ -241,6 +241,20 @@ export function embrulharResultado(nome: string, conteudo: string): string {
  */
 export function chaveEtapa(turno: number, indice: number, retomadas?: number): string {
   return `t${turno}.${indice + 1}${retomadas ? `·r${retomadas}` : ''}`;
+}
+
+/**
+ * O plano entra como primeiro bloco da primeira mensagem do usuário, montado
+ * na hora (o estado salvo não muda). É o mesmo em todos os turnos da execução,
+ * então não quebra o prefixo em cache; e o system fica igual entre execuções.
+ */
+export function comPlano(plano: string, mensagens: MensagemComFerramentas[]): MensagemComFerramentas[] {
+  if (!plano.trim() || !mensagens.length || mensagens[0].papel !== 'user') return mensagens;
+  const [primeira, ...resto] = mensagens;
+  return [
+    { ...primeira, blocos: [{ tipo: 'texto', texto: blocoPlano(plano) }, ...primeira.blocos] },
+    ...resto,
+  ];
 }
 
 /** Sinais de desperdício do loop; omitido quando não há nenhum. */
@@ -607,8 +621,8 @@ export class ExecutorService {
             mensagem: { papel: 'assistant' as const, blocos: [{ tipo: 'chamada' as const, ...direto }] },
           }
         : await this.ai.completarComFerramentas(ctx.user.empresaId, ctx.user.id, {
-        system: systemExecutor(exec.plano),
-        mensagens: estado.mensagens,
+        system: systemExecutor(),
+        mensagens: comPlano(exec.plano, estado.mensagens),
         // As definições vão sempre: o histórico pode ter chamadas antigas e
         // a Anthropic exige as ferramentas declaradas para lê-las.
         ferramentas: definicoes,

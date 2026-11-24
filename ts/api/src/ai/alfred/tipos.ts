@@ -17,6 +17,13 @@ export type ModoIa = ModoModeloIa;
 export interface PrecoLocal {
   entradaPorMTok: number;
   saidaPorMTok: number;
+  /**
+   * Preço da entrada lida do cache do provedor. Ausente = sem preço de cache
+   * documentado: a estimativa cobra esses tokens pelo preço normal de entrada.
+   */
+  cacheLeituraPorMTok?: number;
+  /** Preço da entrada gravada no cache (Anthropic, TTL de 5 minutos). */
+  cacheEscritaPorMTok?: number;
   moeda: 'USD';
   /** URL da tabela oficial ou da API de onde o preço veio. */
   fonte: string;

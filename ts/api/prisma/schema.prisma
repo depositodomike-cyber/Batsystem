@@ -1708,6 +1708,21 @@ model DecisaoModeloIa {
   /// De onde veio o preço usado (URL + data) ou "desconhecido".
   precoFonte       String?
   gratuito         Boolean      @default(false)
+  /// Parte de `tokensEntrada` lida do cache do provedor; nulo = não informado.
+  tokensCacheLeitura Int?
+  /// Parte de `tokensEntrada` gravada no cache (Anthropic); nulo = não informado.
+  tokensCacheEscrita Int?
+  /// Parte de `tokensSaida` gasta em raciocínio; nulo = não informado.
+  tokensRaciocinio   Int?
+  /// Tempo total da chamada (planejamento do Alfred + tentativas), em ms.
+  latenciaMs         Int?
+  /// Etapa da execução (ex.: `t2.1`) cuja ferramenta fez a chamada.
+  etapa              String?
+  /// Agente que respondeu (consultar_agente) e quem delegou a ele.
+  agente             String?
+  agentePai          String?
+  /// Chamadas de ferramenta pedidas pelo modelo nesta resposta.
+  chamadasFerramenta Int?
   criadoEm         DateTime     @default(now())
 
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
@@ -1715,6 +1730,7 @@ model DecisaoModeloIa {
 
   @@index([usuarioId, criadoEm])
   @@index([execucaoId])
+  @@index([empresaId, criadoEm])
   @@map("decisoes_modelo_ia")
 }
 
@@ -1791,6 +1807,12 @@ model Execucao {
   /// Soma de tokens de todas as chamadas desta execução (orçamento).
   tokensEntrada   Int            @default(0)
   tokensSaida     Int            @default(0)
+  /// Tokens de entrada lidos do cache, somados de todas as chamadas.
+  tokensCacheLeitura Int         @default(0)
+  /// Chamadas de IA atribuídas à execução (inclui revisor, agentes e web).
+  chamadasIa      Int            @default(0)
+  /// Custo estimado em USD (soma das decisões); nulo se algum preço é desconhecido.
+  custoEstimadoUsd Decimal?      @db.Decimal(12, 6)
   criadoEm        DateTime       @default(now())
   atualizadoEm    DateTime       @updatedAt
   concluidaEm     DateTime?
@@ -1831,6 +1853,8 @@ model EtapaExecucao {
   /// Para escritas externas: impede repetir a ação ao retomar a execução.
   chaveIdempotencia String?     @unique
   tentativas        Int         @default(0)
+  /// O resultado veio do cache de resultados (mesma execução ou TTL), sem rodar de novo.
+  reaproveitada     Boolean     @default(false)
   iniciadaEm        DateTime?
   concluidaEm       DateTime?
   criadoEm          DateTime    @default(now())

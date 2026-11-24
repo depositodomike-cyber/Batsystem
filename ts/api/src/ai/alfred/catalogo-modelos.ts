@@ -31,9 +31,21 @@ function preco(
   return { entradaPorMTok, saidaPorMTok, moeda: 'USD', fonte, consultadoEm };
 }
 
-/** Tabela oficial da Anthropic (preço padrão, sem batch/cache), 2026-11-03. */
-const anthropic = (e: number, s: number) => preco(e, s, FONTE_ANTHROPIC, '2026-11-03');
-/** Tabela oficial da OpenAI (preço padrão, sem batch), consultada em 2026-11-22. */
+/**
+ * Tabela oficial da Anthropic (preço padrão, sem batch), 2026-11-03. Cache
+ * pela regra documentada na mesma página para estes modelos: leitura = 0,1×
+ * a entrada; gravação com TTL de 5 minutos = 1,25× a entrada.
+ */
+const anthropic = (e: number, s: number): PrecoLocal => ({
+  ...preco(e, s, FONTE_ANTHROPIC, '2026-11-03'),
+  cacheLeituraPorMTok: e * 0.1,
+  cacheEscritaPorMTok: e * 1.25,
+});
+/**
+ * Tabela oficial da OpenAI (preço padrão, sem batch), consultada em 2026-11-22.
+ * O preço de entrada em cache não foi conferido na fonte: fica ausente e a
+ * estimativa cobra esses tokens pelo preço normal (estimativa conservadora).
+ */
 const openai = (e: number, s: number) => preco(e, s, FONTE_OPENAI, '2026-11-22');
 
 const PAGOS: MetaModelo[] = [
@@ -156,15 +168,39 @@ export function catalogoPagos(): readonly MetaModelo[] {
   return PAGOS;
 }
 
-/** Custo estimado em USD; desconhecido quando não há preço local. */
+/** Parte da entrada que veio do cache do provedor (subconjunto de `entrada`). */
+export interface DetalheCache {
+  cacheLeitura?: number;
+  cacheEscrita?: number;
+}
+
+/**
+ * Custo estimado em USD; desconhecido quando não há preço local. `entrada` é o
+ * total; os tokens de cache dentro dele são cobrados pelo preço de cache do
+ * modelo quando ele existe, senão pelo preço normal de entrada.
+ */
 export function custoEstimado(
   meta: Pick<MetaModelo, 'preco' | 'gratuito'>,
   entrada: number,
   saida: number,
+  cache?: DetalheCache,
 ): number | typeof DESCONHECIDO {
   if (meta.gratuito === 'verificado') return 0;
   if (meta.preco === DESCONHECIDO) return DESCONHECIDO;
+  const p = meta.preco;
+  const lido = Math.max(0, cache?.cacheLeitura ?? 0);
+  const gravado = Math.max(0, cache?.cacheEscrita ?? 0);
+  const normal = Math.max(0, entrada - lido - gravado);
   return (
-    (entrada * meta.preco.entradaPorMTok + saida * meta.preco.saidaPorMTok) / 1_000_000
+    (normal * p.entradaPorMTok +
+      lido * (p.cacheLeituraPorMTok ?? p.entradaPorMTok) +
+      gravado * (p.cacheEscritaPorMTok ?? p.entradaPorMTok) +
+      saida * p.saidaPorMTok) /
+    1_000_000
   );
+}
+
+/** true quando o modelo tem preço de leitura de cache documentado. */
+export function temPrecoCache(meta: Pick<MetaModelo, 'preco'>): boolean {
+  return meta.preco !== DESCONHECIDO && meta.preco.cacheLeituraPorMTok != null;
 }

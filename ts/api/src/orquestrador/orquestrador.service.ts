@@ -35,6 +35,8 @@ import { PoliticaExecucaoService } from './politica.service';
 import { ComandosDesktopService, type DecisaoComando } from '@/desktop/comandos.service';
 import type { ModeloUsado } from '@/ai/alfred/tipos';
 import { comLiberacao } from '@/ai/alfred/liberacao';
+import { comExecucao } from '@/ai/contexto-execucao';
+import { DecisoesModeloService } from '@/ai/alfred/decisoes.service';
 import { detalhesDoBloqueio } from '@/ai/alfred/alfred.service';
 
 export interface PedidoOrquestrador {
@@ -195,7 +197,34 @@ export class OrquestradorService implements OnApplicationBootstrap {
     @Optional() private readonly comandos?: ComandosDesktopService,
     /** Permissões efetivas (SR-34: lembrar uma dispensa é configurar o desktop). */
     @Optional() private readonly politica?: PoliticaExecucaoService,
+    /** Log de decisões do Alfred: fonte dos totais de custo da execução. */
+    @Optional() private readonly decisoes?: DecisoesModeloService,
   ) {}
+
+  /**
+   * Totais medidos da execução (chamadas, cache, custo), somados do log de
+   * decisões — inclui revisor, agentes e web, que `tokensEntrada/Saida` (o
+   * orçamento do loop) não contam. Nunca derruba o desfecho.
+   */
+  private async totaisMedidos(execucaoId: string): Promise<{
+    chamadasIa?: number;
+    tokensCacheLeitura?: number;
+    custoEstimadoUsd?: Prisma.Decimal | null;
+  }> {
+    if (!this.decisoes) return {};
+    try {
+      const t = await this.decisoes.totaisExecucao(execucaoId);
+      return {
+        chamadasIa: t.chamadas,
+        tokensCacheLeitura: t.tokensCacheLeitura,
+        custoEstimadoUsd:
+          t.custoEstimadoUsd == null ? null : new Prisma.Decimal(t.custoEstimadoUsd.toFixed(6)),
+      };
+    } catch (err) {
+      this.logger.warn(`Falha ao somar os custos da execução ${execucaoId}: ${String(err)}`);
+      return {};
+    }
+  }
 
   /** Nunca derruba o pedido: na dúvida, segue o fluxo normal. */
   private async interpretarComando(p: PedidoOrquestrador, texto: string): Promise<DecisaoComando> {
@@ -351,49 +380,53 @@ export class OrquestradorService implements OnApplicationBootstrap {
       ...(p.liberarSensivel ? { liberarSensivel: true } : {}),
     };
     const tokens: LlmUsage = { entrada: usageRota?.entrada ?? 0, saida: usageRota?.saida ?? 0 };
-    try {
-      const mensagens = comando ? mensagensIniciais([], texto) : mensagensIniciais(p.historico, texto, p.referencia);
-      // Checkpoint zero, antes de planejar: guarda o histórico e as
-      // referências (que o cliente não reenviaria) para uma eventual retomada.
-      const checkpoint = this.checkpoint(execucao.id, pedido, tokens);
-      await checkpoint(estadoInicial(mensagens), { entrada: 0, saida: 0 });
-      const plano = comando
-        ? await this.planoDoComando(execucao.id, comando, emitir)
-        : await this.planejarExecucao(user, execucao.id, texto, mensagens, tokens, emitir, pedido.modo === 'vault');
+    // Toda chamada de IA daqui em diante (planejador, revisor, agentes, web)
+    // é atribuída a esta execução no log de decisões e no teto de custo.
+    await comExecucao({ execucaoId: execucao.id, agentePai: 'orquestrador' }, async () => {
+      try {
+        const mensagens = comando ? mensagensIniciais([], texto) : mensagensIniciais(p.historico, texto, p.referencia);
+        // Checkpoint zero, antes de planejar: guarda o histórico e as
+        // referências (que o cliente não reenviaria) para uma eventual retomada.
+        const checkpoint = this.checkpoint(execucao.id, pedido, tokens);
+        await checkpoint(estadoInicial(mensagens), { entrada: 0, saida: 0 });
+        const plano = comando
+          ? await this.planoDoComando(execucao.id, comando, emitir)
+          : await this.planejarExecucao(user, execucao.id, texto, mensagens, tokens, emitir, pedido.modo === 'vault');
 
-      const r = await this.executor.executar({
-        execucaoId: execucao.id,
-        pedido: texto,
-        ctx: {
+        const r = await this.executor.executar({
+          execucaoId: execucao.id,
+          pedido: texto,
+          ctx: {
+            user,
+            organizacaoId: p.organizacaoId,
+            repositorioId: p.repositorioId,
+            agentesSistema: pedido.agentesSistema,
+            // "Buscar no seu Repositório" (e insights/briefing): sem web nem contas conectadas.
+            somenteRepositorio: pedido.modo === 'vault',
+          },
+          plano: planoEmTexto(plano),
+          mensagens,
+          aoEtapa: (etapa) => emitir({ type: 'etapa', etapa }),
+          aoCheckpoint: this.checkpoint(execucao.id, pedido, tokens),
+          // Ações no computador costumam ser sequências (achar → abrir → organizar).
+          // Comando direto: a ação e uma resposta curta, nada além.
+          limites: comando
+            ? { ...LIMITES_PADRAO, maxTurnos: 2, maxChamadas: 1 }
+            : plano.etapas.some((e) => e.ferramenta?.startsWith('desktop_')) ? LIMITES_DESKTOP : undefined,
+          ...(comando ? { primeiraChamada: { id: 'comando_direto', nome: comando.chamada.nome, entrada: comando.chamada.entrada } } : {}),
+        });
+        await this.desfecho(
+          { id: execucao.id, pedido: texto, repositorioId: p.repositorioId },
           user,
-          organizacaoId: p.organizacaoId,
-          repositorioId: p.repositorioId,
-          agentesSistema: pedido.agentesSistema,
-          // "Buscar no seu Repositório" (e insights/briefing): sem web nem contas conectadas.
-          somenteRepositorio: pedido.modo === 'vault',
-        },
-        plano: planoEmTexto(plano),
-        mensagens,
-        aoEtapa: (etapa) => emitir({ type: 'etapa', etapa }),
-        aoCheckpoint: this.checkpoint(execucao.id, pedido, tokens),
-        // Ações no computador costumam ser sequências (achar → abrir → organizar).
-        // Comando direto: a ação e uma resposta curta, nada além.
-        limites: comando
-          ? { ...LIMITES_PADRAO, maxTurnos: 2, maxChamadas: 1 }
-          : plano.etapas.some((e) => e.ferramenta?.startsWith('desktop_')) ? LIMITES_DESKTOP : undefined,
-        ...(comando ? { primeiraChamada: { id: 'comando_direto', nome: comando.chamada.nome, entrada: comando.chamada.entrada } } : {}),
-      });
-      await this.desfecho(
-        { id: execucao.id, pedido: texto, repositorioId: p.repositorioId },
-        user,
-        pedido,
-        tokens,
-        r,
-        emitir,
-      );
-    } catch (err) {
-      await this.falhar(execucao.id, user, tokens, err, emitir);
-    }
+          pedido,
+          tokens,
+          r,
+          emitir,
+        );
+      } catch (err) {
+        await this.falhar(execucao.id, user, tokens, err, emitir);
+      }
+    });
   }
 
   /** Plano fixo de um comando direto (sem chamar o planejador). */
@@ -500,59 +533,63 @@ export class OrquestradorService implements OnApplicationBootstrap {
     });
     const salvo = execucao.estado as unknown as EstadoSalvo | null;
     const tokens: LlmUsage = { ...(salvo?.tokens ?? { entrada: 0, saida: 0 }) };
-    try {
-      if (!salvo?.executor) throw new ConflictException('Esta execução não tem estado salvo para retomar.');
-      // Caiu antes do plano ficar pronto: planeja de novo com o histórico salvo.
-      const plano =
-        (execucao.plano as unknown as Plano | null) ??
-        (await this.planejarExecucao(
+    // Toda chamada de IA daqui em diante (planejador, revisor, agentes, web)
+    // é atribuída a esta execução no log de decisões e no teto de custo.
+    await comExecucao({ execucaoId: execucao.id, agentePai: 'orquestrador' }, async () => {
+      try {
+        if (!salvo?.executor) throw new ConflictException('Esta execução não tem estado salvo para retomar.');
+        // Caiu antes do plano ficar pronto: planeja de novo com o histórico salvo.
+        const plano =
+          (execucao.plano as unknown as Plano | null) ??
+          (await this.planejarExecucao(
+            user,
+            execucao.id,
+            execucao.pedido,
+            salvo.executor.mensagens,
+            tokens,
+            emitir,
+            salvo.pedido.modo === 'vault',
+          ));
+        if (execucao.plano) {
+          await this.prisma.execucao.update({ where: { id: execucao.id }, data: { status: 'executando' } });
+        }
+        const comum = {
+          execucaoId: execucao.id,
+          pedido: execucao.pedido,
+          ctx: {
+            user,
+            organizacaoId: execucao.organizacaoId,
+            repositorioId: execucao.repositorioId,
+            agentesSistema: salvo.pedido.agentesSistema ?? null,
+            somenteRepositorio: salvo.pedido.modo === 'vault',
+          },
+          plano: planoEmTexto(plano),
+          // Cada retomada ganha um número: as etapas novas não colidem com as
+          // que o turno perdido na queda tenha chegado a criar.
+          estado: { ...salvo.executor, retomadas: (salvo.executor.retomadas ?? 0) + 1 },
+          aoEtapa: (etapa: EtapaEvento) => emitir({ type: 'etapa', etapa }),
+          aoCheckpoint: this.checkpoint(execucao.id, salvo.pedido, tokens),
+        };
+        const decisoesQueda = salvo.executor.pendente
+          ? await this.decisoesAposQueda(salvo.executor)
+          : undefined;
+        const r = await comLiberacao(salvo.pedido.liberarSensivel === true, () =>
+          decisoesQueda
+            ? this.executor.retomar({ ...comum, decisoes: decisoesQueda })
+            : this.executor.continuar(comum),
+        );
+        await this.desfecho(
+          { id: execucao.id, pedido: execucao.pedido, repositorioId: execucao.repositorioId },
           user,
-          execucao.id,
-          execucao.pedido,
-          salvo.executor.mensagens,
+          salvo.pedido,
           tokens,
+          r,
           emitir,
-          salvo.pedido.modo === 'vault',
-        ));
-      if (execucao.plano) {
-        await this.prisma.execucao.update({ where: { id: execucao.id }, data: { status: 'executando' } });
+        );
+      } catch (err) {
+        await this.falhar(execucao.id, user, tokens, err, emitir);
       }
-      const comum = {
-        execucaoId: execucao.id,
-        pedido: execucao.pedido,
-        ctx: {
-          user,
-          organizacaoId: execucao.organizacaoId,
-          repositorioId: execucao.repositorioId,
-          agentesSistema: salvo.pedido.agentesSistema ?? null,
-          somenteRepositorio: salvo.pedido.modo === 'vault',
-        },
-        plano: planoEmTexto(plano),
-        // Cada retomada ganha um número: as etapas novas não colidem com as
-        // que o turno perdido na queda tenha chegado a criar.
-        estado: { ...salvo.executor, retomadas: (salvo.executor.retomadas ?? 0) + 1 },
-        aoEtapa: (etapa: EtapaEvento) => emitir({ type: 'etapa', etapa }),
-        aoCheckpoint: this.checkpoint(execucao.id, salvo.pedido, tokens),
-      };
-      const decisoesQueda = salvo.executor.pendente
-        ? await this.decisoesAposQueda(salvo.executor)
-        : undefined;
-      const r = await comLiberacao(salvo.pedido.liberarSensivel === true, () =>
-        decisoesQueda
-          ? this.executor.retomar({ ...comum, decisoes: decisoesQueda })
-          : this.executor.continuar(comum),
-      );
-      await this.desfecho(
-        { id: execucao.id, pedido: execucao.pedido, repositorioId: execucao.repositorioId },
-        user,
-        salvo.pedido,
-        tokens,
-        r,
-        emitir,
-      );
-    } catch (err) {
-      await this.falhar(execucao.id, user, tokens, err, emitir);
-    }
+    });
   }
 
   /**
@@ -825,55 +862,59 @@ export class OrquestradorService implements OnApplicationBootstrap {
     });
     const salvo = execucao.estado as unknown as EstadoSalvo | null;
     const tokens: LlmUsage = { ...(salvo?.tokens ?? { entrada: 0, saida: 0 }) };
-    try {
-      if (!salvo?.executor?.pendente) throw new Error('Estado da execução ausente.');
-      const decididas = await this.prisma.aprovacaoAcao.findMany({
-        where: { id: { in: salvo.executor.pendente.aguardando.map((a) => a.aprovacaoId) } },
-        select: { id: true, status: true, entrada: true, hashEntrada: true, motivo: true },
-      });
-      const decisoes = new Map<string, DecisaoGravada>(
-        decididas
-          .filter((d) => d.status !== 'pendente')
-          .map((d) => [
-            d.id,
-            {
-              status: d.status as DecisaoGravada['status'],
-              entrada: d.entrada as Record<string, unknown>,
-              hashEntrada: d.hashEntrada,
-              motivo: d.motivo,
-            },
-          ]),
-      );
-      const pedidoSalvo = salvo.pedido;
-      const r = await comLiberacao(pedidoSalvo.liberarSensivel === true, () => this.executor.retomar({
-        execucaoId: execucao.id,
-        pedido: execucao.pedido,
-        // Escopo da execução, não da requisição: trocar de organização entre
-        // o pedido e a aprovação não muda onde a ação acontece.
-        ctx: {
+    // Toda chamada de IA daqui em diante (planejador, revisor, agentes, web)
+    // é atribuída a esta execução no log de decisões e no teto de custo.
+    await comExecucao({ execucaoId: execucao.id, agentePai: 'orquestrador' }, async () => {
+      try {
+        if (!salvo?.executor?.pendente) throw new Error('Estado da execução ausente.');
+        const decididas = await this.prisma.aprovacaoAcao.findMany({
+          where: { id: { in: salvo.executor.pendente.aguardando.map((a) => a.aprovacaoId) } },
+          select: { id: true, status: true, entrada: true, hashEntrada: true, motivo: true },
+        });
+        const decisoes = new Map<string, DecisaoGravada>(
+          decididas
+            .filter((d) => d.status !== 'pendente')
+            .map((d) => [
+              d.id,
+              {
+                status: d.status as DecisaoGravada['status'],
+                entrada: d.entrada as Record<string, unknown>,
+                hashEntrada: d.hashEntrada,
+                motivo: d.motivo,
+              },
+            ]),
+        );
+        const pedidoSalvo = salvo.pedido;
+        const r = await comLiberacao(pedidoSalvo.liberarSensivel === true, () => this.executor.retomar({
+          execucaoId: execucao.id,
+          pedido: execucao.pedido,
+          // Escopo da execução, não da requisição: trocar de organização entre
+          // o pedido e a aprovação não muda onde a ação acontece.
+          ctx: {
+            user,
+            organizacaoId: execucao.organizacaoId,
+            repositorioId: execucao.repositorioId,
+            agentesSistema: salvo.pedido.agentesSistema ?? null,
+            somenteRepositorio: salvo.pedido.modo === 'vault',
+          },
+          plano: execucao.plano ? planoEmTexto(execucao.plano as unknown as Plano) : '',
+          estado: salvo.executor,
+          decisoes,
+          aoEtapa: (etapa) => emitir({ type: 'etapa', etapa }),
+          aoCheckpoint: this.checkpoint(execucao.id, pedidoSalvo, tokens),
+        }));
+        await this.desfecho(
+          { id: execucao.id, pedido: execucao.pedido, repositorioId: execucao.repositorioId },
           user,
-          organizacaoId: execucao.organizacaoId,
-          repositorioId: execucao.repositorioId,
-          agentesSistema: salvo.pedido.agentesSistema ?? null,
-          somenteRepositorio: salvo.pedido.modo === 'vault',
-        },
-        plano: execucao.plano ? planoEmTexto(execucao.plano as unknown as Plano) : '',
-        estado: salvo.executor,
-        decisoes,
-        aoEtapa: (etapa) => emitir({ type: 'etapa', etapa }),
-        aoCheckpoint: this.checkpoint(execucao.id, pedidoSalvo, tokens),
-      }));
-      await this.desfecho(
-        { id: execucao.id, pedido: execucao.pedido, repositorioId: execucao.repositorioId },
-        user,
-        salvo.pedido,
-        tokens,
-        r,
-        emitir,
-      );
-    } catch (err) {
-      await this.falhar(execucao.id, user, tokens, err, emitir);
-    }
+          salvo.pedido,
+          tokens,
+          r,
+          emitir,
+        );
+      } catch (err) {
+        await this.falhar(execucao.id, user, tokens, err, emitir);
+      }
+    });
   }
 
   /** Fim de um trecho do executor: pausa de novo, ou conclui e grava a resposta. */
@@ -897,6 +938,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
           estado: estado as unknown as Prisma.InputJsonValue,
           tokensEntrada: tokens.entrada,
           tokensSaida: tokens.saida,
+          ...(await this.totaisMedidos(execucao.id)),
         },
       });
       await this.auditoria.registrar({
@@ -927,6 +969,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
       r.ferramentasUsadas.includes('buscar_web') && !r.ferramentasUsadas.includes('buscar_memoria')
         ? 'web'
         : 'vault';
+    const medidos = await this.totaisMedidos(execucao.id);
     const salvo = await this.gravarNaConversa(
       user,
       pedido,
@@ -947,6 +990,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
         conversaId: salvo.conversaId ?? null,
         tokensEntrada: tokens.entrada,
         tokensSaida: tokens.saida,
+        ...medidos,
         concluidaEm: new Date(),
       },
     });
@@ -955,7 +999,16 @@ export class OrquestradorService implements OnApplicationBootstrap {
       usuarioId: user.id,
       execucaoId: execucao.id,
       evento: 'execucao.concluida',
-      detalhes: { tokens: { ...tokens }, limite: r.limiteAtingido ?? null },
+      detalhes: {
+        tokens: { entrada: tokens.entrada, saida: tokens.saida },
+        limite: r.limiteAtingido ?? null,
+        medidos: {
+          chamadasIa: medidos.chamadasIa ?? null,
+          tokensCacheLeitura: medidos.tokensCacheLeitura ?? null,
+          custoEstimadoUsd: medidos.custoEstimadoUsd == null ? null : Number(medidos.custoEstimadoUsd),
+        },
+        ...(r.diagnostico ? { diagnostico: r.diagnostico } : {}),
+      } as unknown as Prisma.InputJsonValue,
     });
     emitir({
       type: 'resposta',
@@ -986,6 +1039,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
           erro: mensagem,
           tokensEntrada: tokens.entrada,
           tokensSaida: tokens.saida,
+          ...(await this.totaisMedidos(execucaoId)),
           concluidaEm: new Date(),
         },
       })

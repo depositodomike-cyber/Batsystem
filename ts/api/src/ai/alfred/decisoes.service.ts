@@ -31,7 +31,29 @@ export interface RegistroDecisao {
   custoEstimadoUsd?: number | null;
   precoFonte?: string;
   gratuito: boolean;
+  /** Detalhes do consumo, só quando o provedor os reporta. */
+  tokensCacheLeitura?: number;
+  tokensCacheEscrita?: number;
+  tokensRaciocinio?: number;
+  latenciaMs?: number;
+  etapa?: string;
+  agente?: string;
+  agentePai?: string;
+  chamadasFerramenta?: number;
 }
+
+/** Totais de uma execução, somados das decisões atribuídas a ela. */
+export interface TotaisExecucao {
+  chamadas: number;
+  falhas: number;
+  tokensEntrada: number;
+  tokensSaida: number;
+  tokensCacheLeitura: number;
+  /** Soma das estimativas; nulo quando alguma chamada ok tem preço desconhecido. */
+  custoEstimadoUsd: number | null;
+}
+
+const inteiroOuNulo = (n?: number) => (n == null ? null : Math.max(0, Math.round(n)));
 
 /**
  * Log de decisão do Alfred (tabela `decisoes_modelo_ia`). Best-effort e
@@ -42,11 +64,17 @@ export interface RegistroDecisao {
 export class DecisoesModeloService {
   private readonly logger = new Logger(DecisoesModeloService.name);
   private ultimaPoda = 0;
+  /**
+   * Gravações ainda em voo por execução. O registro é fire-and-forget (não
+   * atrasa a resposta), mas os totais da execução são lidos do banco ao
+   * concluir: `aguardarExecucao` espera as que faltam antes de somar.
+   */
+  private readonly pendentes = new Map<string, Set<Promise<unknown>>>();
 
   constructor(private readonly prisma: PrismaService) {}
 
   registrar(r: RegistroDecisao): void {
-    this.prisma.decisaoModeloIa
+    const gravacao = this.prisma.decisaoModeloIa
       .create({
         data: {
           empresaId: r.empresaId,
@@ -69,12 +97,77 @@ export class DecisoesModeloService {
             r.custoEstimadoUsd == null ? null : new Prisma.Decimal(r.custoEstimadoUsd.toFixed(6)),
           precoFonte: r.precoFonte ?? null,
           gratuito: r.gratuito,
+          tokensCacheLeitura: inteiroOuNulo(r.tokensCacheLeitura),
+          tokensCacheEscrita: inteiroOuNulo(r.tokensCacheEscrita),
+          tokensRaciocinio: inteiroOuNulo(r.tokensRaciocinio),
+          latenciaMs: inteiroOuNulo(r.latenciaMs),
+          etapa: r.etapa?.slice(0, 40) ?? null,
+          agente: r.agente?.slice(0, 80) ?? null,
+          agentePai: r.agentePai?.slice(0, 80) ?? null,
+          chamadasFerramenta: inteiroOuNulo(r.chamadasFerramenta),
         },
       })
       .then(() => this.podarSeNecessario())
       .catch((err: unknown) => {
         this.logger.warn(`Falha ao registrar decisão de modelo: ${String(err)}`);
       });
+    if (r.execucaoId) {
+      const id = r.execucaoId;
+      const set = this.pendentes.get(id) ?? new Set<Promise<unknown>>();
+      set.add(gravacao);
+      this.pendentes.set(id, set);
+      void gravacao.finally(() => {
+        set.delete(gravacao);
+        if (set.size === 0) this.pendentes.delete(id);
+      });
+    }
+  }
+
+  /** Espera as gravações em voo desta execução (nunca lança). */
+  async aguardarExecucao(execucaoId: string): Promise<void> {
+    const set = this.pendentes.get(execucaoId);
+    if (set?.size) await Promise.allSettled([...set]);
+  }
+
+  /**
+   * Totais de uma execução a partir das decisões atribuídas a ela (cada
+   * chamada é registrada uma vez, na origem — sem contagem dupla).
+   */
+  async totaisExecucao(execucaoId: string): Promise<TotaisExecucao> {
+    await this.aguardarExecucao(execucaoId);
+    const rows = await this.prisma.decisaoModeloIa.findMany({
+      where: { execucaoId },
+      select: {
+        status: true,
+        tokensEntrada: true,
+        tokensSaida: true,
+        tokensCacheLeitura: true,
+        custoEstimadoUsd: true,
+      },
+    });
+    let custo: number | null = 0;
+    const t: TotaisExecucao = {
+      chamadas: 0,
+      falhas: 0,
+      tokensEntrada: 0,
+      tokensSaida: 0,
+      tokensCacheLeitura: 0,
+      custoEstimadoUsd: 0,
+    };
+    for (const r of rows) {
+      if (r.status !== 'ok') {
+        if (r.status === 'falhou') t.falhas++;
+        continue;
+      }
+      t.chamadas++;
+      t.tokensEntrada += r.tokensEntrada;
+      t.tokensSaida += r.tokensSaida;
+      t.tokensCacheLeitura += r.tokensCacheLeitura ?? 0;
+      if (r.custoEstimadoUsd == null) custo = null;
+      else if (custo != null) custo += Number(r.custoEstimadoUsd);
+    }
+    t.custoEstimadoUsd = custo;
+    return t;
   }
 
   /** Últimas decisões do usuário (para inspeção na interface/diagnóstico). */

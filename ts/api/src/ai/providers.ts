@@ -4,6 +4,7 @@ import type { AiProvider } from '@prisma/client';
 import type { ProvedorLlm } from './alfred/tipos';
 import { descobertaOpenRouter } from './alfred/openrouter-descoberta';
 import { sanitizarUnicode } from './texto-seguro';
+import { usageAnthropic, usageOpenAiChat, usageOpenAiResponses } from './uso-llm';
 import {
   escolhaAnthropic,
   escolhaOpenAi,
@@ -17,10 +18,20 @@ import {
   type LlmToolsResult,
 } from './tool-use';
 
-/** Tokens consumidos por uma chamada ao modelo (entrada inclui cache). */
+/**
+ * Tokens consumidos por uma chamada ao modelo. `entrada` é o total (inclui
+ * cache). Os detalhes só existem quando o provedor os reporta — ausente quer
+ * dizer "não informado", não zero.
+ */
 export interface LlmUsage {
   entrada: number;
   saida: number;
+  /** Tokens de entrada lidos do cache do provedor (parte de `entrada`). */
+  cacheLeitura?: number;
+  /** Tokens de entrada gravados no cache (Anthropic; parte de `entrada`). */
+  cacheEscrita?: number;
+  /** Tokens de raciocínio (parte de `saida`), quando o provedor informa. */
+  raciocinio?: number;
 }
 
 export interface LlmStreamParams {
@@ -201,21 +212,7 @@ function sanear<T extends LlmStreamParams | LlmCompleteParams>(p: T): T {
 // ---------- Anthropic (Claude) ----------
 
 /** Extrai o usage de uma resposta do SDK Anthropic (entrada = input + cache). */
-function anthropicUsage(usage?: {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_read_input_tokens?: number | null;
-  cache_creation_input_tokens?: number | null;
-}): LlmUsage | undefined {
-  if (!usage) return undefined;
-  return {
-    entrada:
-      (usage.input_tokens || 0) +
-      (usage.cache_read_input_tokens || 0) +
-      (usage.cache_creation_input_tokens || 0),
-    saida: usage.output_tokens || 0,
-  };
-}
+const anthropicUsage = usageAnthropic;
 
 /**
  * Recusa dos classificadores de segurança (Claude Opus 5 em diante): a chamada
@@ -243,17 +240,13 @@ class AnthropicProvider implements LlmProvider {
     });
     // O usage chega em partes: input no `message_start`, output (cumulativo) no
     // `message_delta`. Acumulamos e reportamos uma vez ao final.
-    let entrada = 0;
-    let saida = 0;
+    let usage: LlmUsage = { entrada: 0, saida: 0 };
     for await (const event of stream) {
       if (event.type === 'message_start') {
         const u = anthropicUsage(event.message.usage);
-        if (u) {
-          entrada = u.entrada;
-          saida = u.saida;
-        }
+        if (u) usage = u;
       } else if (event.type === 'message_delta') {
-        if (event.usage?.output_tokens != null) saida = event.usage.output_tokens;
+        if (event.usage?.output_tokens != null) usage.saida = event.usage.output_tokens;
       } else if (
         event.type === 'content_block_delta' &&
         event.delta.type === 'text_delta'
@@ -261,7 +254,7 @@ class AnthropicProvider implements LlmProvider {
         yield event.delta.text;
       }
     }
-    onUsage?.({ entrada, saida });
+    onUsage?.(usage);
   }
 
   async complete(params: LlmCompleteParams): Promise<LlmCompleteResult> {
@@ -410,9 +403,7 @@ export function respostaWebOpenAi(res: OpenAI.Responses.Response): LlmWebResult 
     text: res.output_text ?? '',
     fontes: [...fontesMap].map(([url, titulo]) => ({ titulo, url })),
     truncated: res.status === 'incomplete' && res.incomplete_details?.reason === 'max_output_tokens',
-    usage: res.usage
-      ? { entrada: res.usage.input_tokens || 0, saida: res.usage.output_tokens || 0 }
-      : undefined,
+    usage: usageOpenAiResponses(res.usage),
   };
 }
 
@@ -447,12 +438,7 @@ class OpenAiProvider implements LlmProvider {
     });
     let usage: LlmUsage | undefined;
     for await (const chunk of stream) {
-      if (chunk.usage) {
-        usage = {
-          entrada: chunk.usage.prompt_tokens || 0,
-          saida: chunk.usage.completion_tokens || 0,
-        };
-      }
+      if (chunk.usage) usage = usageOpenAiChat(chunk.usage);
       const delta = chunk.choices[0]?.delta?.content;
       if (delta) yield delta;
     }
@@ -476,9 +462,7 @@ class OpenAiProvider implements LlmProvider {
     return {
       text: choice?.message?.content || '',
       truncated: choice?.finish_reason === 'length',
-      usage: res.usage
-        ? { entrada: res.usage.prompt_tokens || 0, saida: res.usage.completion_tokens || 0 }
-        : undefined,
+      usage: usageOpenAiChat(res.usage),
     };
   }
 

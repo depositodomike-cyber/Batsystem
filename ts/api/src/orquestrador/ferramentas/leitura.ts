@@ -7,6 +7,7 @@ import { AiService } from '@/ai/ai.service';
 import { PromptService } from '@/ai/prompt.service';
 import { buildWebUser, SYSTEM_WEB } from '@/ai/prompt/framework';
 import { AgentesService } from '@/agentes/agentes.service';
+import { comDetalheExecucao } from '@/ai/contexto-execucao';
 import {
   definirFerramenta,
   ErroFerramenta,
@@ -207,13 +208,16 @@ export class FerramentasLeitura {
         ]
           .filter(Boolean)
           .join('\n\n');
-        const r = await this.ai.completar(
-          ctx.user.empresaId,
-          ctx.user.id,
-          `${persona.texto}\n\n---\n${SYSTEM_CONSULTA_AGENTE}`,
-          user,
-          2000,
-          'agente',
+        // O custo da resposta fica atribuído a este agente (delegado pelo orquestrador).
+        const r = await comDetalheExecucao({ agente: agenteId, agentePai: 'orquestrador' }, () =>
+          this.ai.completar(
+            ctx.user.empresaId,
+            ctx.user.id,
+            `${persona.texto}\n\n---\n${SYSTEM_CONSULTA_AGENTE}`,
+            user,
+            2000,
+            'agente',
+          ),
         );
         const resposta = r.truncated
           ? `${r.text.trim()}\n\n[Resposta do agente cortada por tamanho.]`

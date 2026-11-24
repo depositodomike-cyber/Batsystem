@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '@/auth/auth.module';
 import { UsoController } from './uso.controller';
 import { UsoTokensService } from './uso-tokens.service';
+import { UsoEficienciaService } from './uso-eficiencia.service';
 
 /**
  * Contador de tokens da IA. Expõe `UsoTokensService` (registrar/resumo) para o
@@ -10,7 +11,7 @@ import { UsoTokensService } from './uso-tokens.service';
 @Module({
   imports: [AuthModule],
   controllers: [UsoController],
-  providers: [UsoTokensService],
+  providers: [UsoTokensService, UsoEficienciaService],
   exports: [UsoTokensService],
 })
 export class UsoModule {}

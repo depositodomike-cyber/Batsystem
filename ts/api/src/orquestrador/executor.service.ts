@@ -16,6 +16,9 @@ import { hashEntrada, PoliticaExecucaoService, type Decisao, type Pode } from '.
 import { systemExecutor } from './prompts';
 import { RevisorSegurancaService, type Parecer } from './revisor.service';
 import type { ModeloUsado } from '@/ai/alfred/tipos';
+import { comDetalheExecucao } from '@/ai/contexto-execucao';
+import { somarUsage } from '@/ai/uso-llm';
+import { diagnosticarExecucao, type SinalDesperdicio } from './diagnostico';
 
 /** Freios de uma execução. Atingido qualquer um, o próximo turno só responde. */
 export interface Limites {
@@ -122,6 +125,8 @@ export type ResultadoExecutor =
       limiteAtingido?: LimiteAtingido;
       /** Modelo que escreveu a resposta final (Alfred: o que de fato atendeu). */
       modelo?: ModeloUsado;
+      /** Sinais de desperdício medidos no loop (auditoria/observabilidade). */
+      diagnostico?: SinalDesperdicio[];
     }
   | {
       tipo: 'pausa';
@@ -227,6 +232,26 @@ export function descreverChamada(nome: string, entrada: Record<string, unknown>)
 export function embrulharResultado(nome: string, conteudo: string): string {
   const seguro = conteudo.replace(/<\/resultado>/gi, '</ resultado>');
   return `<resultado ferramenta="${nome}">\n${seguro}\n</resultado>`;
+}
+
+/**
+ * Chave da etapa de uma chamada. Depois de uma retomada, o turno perdido na
+ * queda pode ter deixado etapas com as mesmas chaves (`t2.1`…): o sufixo da
+ * retomada evita a colisão.
+ */
+export function chaveEtapa(turno: number, indice: number, retomadas?: number): string {
+  return `t${turno}.${indice + 1}${retomadas ? `·r${retomadas}` : ''}`;
+}
+
+/** Sinais de desperdício do loop; omitido quando não há nenhum. */
+function comDiagnostico(estado: EstadoExecutor): { diagnostico?: SinalDesperdicio[] } {
+  const sinais = diagnosticarExecucao({
+    mensagens: estado.mensagens,
+    usage: estado.usage,
+    turnos: estado.turno,
+    limiteAtingido: estado.limiteAtingido,
+  });
+  return sinais.length ? { diagnostico: sinais } : {};
 }
 
 /** Roda `tarefas` com no máximo `limite` ao mesmo tempo, mantendo a ordem. */
@@ -338,7 +363,9 @@ export class ExecutorService {
 
     const blocos = [...pendente.blocos];
     for (const a of pendente.aguardando) {
-      blocos[a.indice] = await this.resolverAprovacao(exec, estado, a, p.decisoes.get(a.aprovacaoId));
+      blocos[a.indice] = await comDetalheExecucao({ etapa: a.chave }, () =>
+        this.resolverAprovacao(exec, estado, a, p.decisoes.get(a.aprovacaoId)),
+      );
     }
     estado.mensagens.push({
       papel: 'user',
@@ -553,6 +580,7 @@ export class ExecutorService {
       ferramentasUsadas: [...new Set([...usadas, ...estado.usadas])],
       usage: usageChamada,
       limiteAtingido: estado.limiteAtingido,
+      ...comDiagnostico(estado),
     });
 
     for (let turno = estado.turno + 1; ; turno++) {
@@ -591,10 +619,7 @@ export class ExecutorService {
         execucaoId: exec.execucaoId,
       });
       if ('modeloUsado' in r && r.modeloUsado) ultimoModelo = r.modeloUsado;
-      for (const u of [estado.usage, usageChamada]) {
-        u.entrada += r.usage?.entrada ?? 0;
-        u.saida += r.usage?.saida ?? 0;
-      }
+      for (const u of [estado.usage, usageChamada]) somarUsage(u, r.usage);
       estado.mensagens.push(r.mensagem);
 
       if (r.parada !== 'ferramenta' || r.chamadas.length === 0) {
@@ -611,8 +636,12 @@ export class ExecutorService {
       const etapasTurno: string[] = [];
       const aguardando: AprovacaoPendente[] = [];
 
+      // Cada chamada roda no contexto da sua etapa: o que ela gastar de IA
+      // (revisor, agente, web) fica atribuído a essa etapa no log de decisões.
       const tarefas = r.chamadas.map((c, i) => () =>
-        this.processarChamada(exec, estado, c, i, turno, i < cota, etapasTurno, aguardando, fontes, usadas),
+        comDetalheExecucao({ etapa: chaveEtapa(turno, i, estado.retomadas) }, () =>
+          this.processarChamada(exec, estado, c, i, turno, i < cota, etapasTurno, aguardando, fontes, usadas),
+        ),
       );
       const blocos = await emParalelo(tarefas, limites.concorrencia);
       estado.chamadasFeitas += Math.min(r.chamadas.length, cota);
@@ -653,9 +682,7 @@ export class ExecutorService {
     if (!dentroDaCota) {
       return erro(c.id, 'Limite de chamadas desta execução atingido. Responda com o que já tem.');
     }
-    // Depois de uma retomada, o turno perdido na queda pode ter deixado etapas
-    // com as mesmas chaves (`t2.1`…): o sufixo da retomada evita a colisão.
-    const chave = `t${turno}.${indice + 1}${estado.retomadas ? `·r${estado.retomadas}` : ''}`;
+    const chave = chaveEtapa(turno, indice, estado.retomadas);
     etapasTurno.push(chave);
     const descricao = descreverChamada(c.nome, c.entrada);
     const perfil = this.registro.perfil(c.nome);

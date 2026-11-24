@@ -10,6 +10,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type OpenAI from 'openai';
 import type { LlmUsage } from './providers';
 import { sanitizarUnicode } from './texto-seguro';
+import { usageOpenAiChat } from './uso-llm';
 
 /** Uma ferramenta que o modelo pode pedir para chamar. */
 export interface DefinicaoFerramenta {
@@ -283,9 +284,7 @@ export function respostaOpenAi(
     texto,
     chamadas,
     parada,
-    usage: res.usage
-      ? { entrada: res.usage.prompt_tokens || 0, saida: res.usage.completion_tokens || 0 }
-      : undefined,
+    usage: usageOpenAiChat(res.usage),
     mensagem: { papel: 'assistant', blocos },
   };
 }

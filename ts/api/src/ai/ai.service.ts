@@ -39,6 +39,7 @@ import { VaultService } from '@/vault/vault.service';
 import { UsoTokensService } from '@/uso/uso-tokens.service';
 import { MemoriasService } from '@/memorias/memorias.service';
 import { PerfilService } from '@/perfil/perfil.service';
+import { execucaoAtual } from './contexto-execucao';
 
 export interface ChatTurn {
   role: 'user' | 'assistant';
@@ -61,9 +62,20 @@ interface ContextoChamada {
   usuarioId: string;
   fonte: string;
   analise: AnaliseTarefa;
-  /** Execução do orquestrador, quando a chamada é um turno dela. */
+  /**
+   * Execução do orquestrador a que a chamada pertence: explícita (turno do
+   * executor) ou herdada do contexto da execução (revisor, agentes, web...).
+   */
   execucaoId?: string;
+  /** Etapa/agente que originou a chamada, herdados do contexto da execução. */
+  etapa?: string;
+  agente?: string;
+  agentePai?: string;
+  /** Início da chamada (Date.now()), para a latência. */
+  inicio: number;
 }
+
+type ContextoBase = Omit<ContextoChamada, 'inicio' | 'etapa' | 'agente' | 'agentePai'>;
 
 /** Resultado do failover: o que respondeu, quem respondeu e o caminho até lá. */
 interface Atendimento<T> {
@@ -343,6 +355,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
           status: 'bloqueado',
           motivo: err.message,
           gratuito: true,
+          ...this.atribuicao(c),
         });
       }
       throw err;
@@ -424,6 +437,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
       status: 'falhou',
       motivo: err instanceof Error ? err.message : String(err ?? 'sem modelo para tentar'),
       gratuito: plano.modo === 'alfred_free',
+      ...this.atribuicao(c),
     });
   }
 
@@ -435,6 +449,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
     c: ContextoChamada,
     a: Atendimento<T>,
     usage: LlmUsage | undefined,
+    extra: { chamadasFerramenta?: number } = {},
   ): ModeloUsado {
     const { candidato, plano } = a;
     const gratuito = candidato.gratuito === true;
@@ -442,7 +457,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
     const custo = gratuito
       ? 0
       : usage
-        ? custoEstimado(meta, usage.entrada, usage.saida)
+        ? custoEstimado(meta, usage.entrada, usage.saida, usage)
         : DESCONHECIDO;
     const custoUsd = custo === DESCONHECIDO ? null : custo;
     if (usage) {
@@ -472,6 +487,11 @@ ${PLATFORM_FRAMING}${conexoes}`;
       tokensEntrada: usage?.entrada,
       tokensSaida: usage?.saida,
       custoEstimadoUsd: custoUsd,
+      tokensCacheLeitura: usage?.cacheLeitura,
+      tokensCacheEscrita: usage?.cacheEscrita,
+      tokensRaciocinio: usage?.raciocinio,
+      chamadasFerramenta: extra.chamadasFerramenta,
+      ...this.atribuicao(c),
       precoFonte: gratuito
         ? URL_MODELOS_OPENROUTER
         : meta.preco === DESCONHECIDO
@@ -481,6 +501,33 @@ ${PLATFORM_FRAMING}${conexoes}`;
     });
     this.alfred?.contabilizar(c.execucaoId, custoUsd);
     return { provider: candidato.provider, model: candidato.model, modo: plano.modo, gratuito };
+  }
+
+  /**
+   * Completa o contexto da chamada com o que vem da execução em curso
+   * (AsyncLocalStorage): a chamada é atribuída à execução, etapa e agente que a
+   * originaram sem que o chamador precise repassar nada.
+   */
+  private contexto(c: ContextoBase): ContextoChamada {
+    const ex = execucaoAtual();
+    return {
+      ...c,
+      execucaoId: c.execucaoId ?? ex?.execucaoId,
+      etapa: ex?.etapa,
+      agente: ex?.agente,
+      agentePai: ex?.agentePai,
+      inicio: Date.now(),
+    };
+  }
+
+  /** Campos de atribuição e latência comuns a todo registro de decisão. */
+  private atribuicao(c: ContextoChamada) {
+    return {
+      etapa: c.etapa,
+      agente: c.agente,
+      agentePai: c.agentePai,
+      latenciaMs: Date.now() - c.inicio,
+    };
   }
 
   /** Monta a análise da tarefa (determinística) a partir do que a chamada leva. */
@@ -523,7 +570,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
 
     const base = await this.buildSystem(input);
     const system = await this.comDiretrizes(input.empresaId, input.usuarioId, base);
-    const c: ContextoChamada = {
+    const c = this.contexto({
       empresaId: input.empresaId,
       usuarioId: input.usuarioId,
       fonte: 'chat',
@@ -537,7 +584,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
         resultadosDeFerramentas: [],
         precisaWeb: false,
       }),
-    };
+    });
     const plano = await this.planejar(c);
     const tentativas: TentativaFalha[] = [];
     let ultimoErro: unknown;
@@ -634,7 +681,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
     const systemFinal = opts.semDiretrizes
       ? system
       : await this.comDiretrizes(empresaId, usuarioId, system);
-    const c: ContextoChamada = {
+    const c = this.contexto({
       empresaId,
       usuarioId,
       fonte,
@@ -648,7 +695,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
         resultadosDeFerramentas: [],
         precisaWeb: false,
       }),
-    };
+    });
     const a = await this.comFailover(c, (candidato) =>
       getProvider(candidato.provider).complete({
         apiKey: candidato.apiKey,
@@ -676,7 +723,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
     maxTokens = 4000,
   ): Promise<LlmWebResult & { modelo?: ModeloUsado }> {
     const systemFinal = await this.comDiretrizes(empresaId, usuarioId, system);
-    const c: ContextoChamada = {
+    const c = this.contexto({
       empresaId,
       usuarioId,
       fonte: 'web',
@@ -690,7 +737,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
         resultadosDeFerramentas: [],
         precisaWeb: true,
       }),
-    };
+    });
     const a = await this.comFailover(c, (candidato) => {
       const provider = getProvider(candidato.provider);
       const params = {
@@ -751,7 +798,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
       : await this.comDiretrizes(empresaId, usuarioId, p.system);
     const fonte = p.fonte ?? 'ferramentas';
     const maxTokens = p.maxTokens ?? 4000;
-    const c: ContextoChamada = {
+    const c = this.contexto({
       empresaId,
       usuarioId,
       fonte,
@@ -766,7 +813,7 @@ ${PLATFORM_FRAMING}${conexoes}`;
         ferramentas: p.escolha === 'nenhuma' ? [] : p.ferramentas.map((f) => f.nome),
         precisaWeb: false,
       }),
-    };
+    });
     const a = await this.comFailover(c, (candidato) =>
       getProvider(candidato.provider).completeWithTools({
         apiKey: candidato.apiKey,
@@ -778,7 +825,9 @@ ${PLATFORM_FRAMING}${conexoes}`;
         escolha: p.escolha,
       }),
     );
-    const modeloUsado = this.concluir(c, a, a.resultado.usage);
+    const modeloUsado = this.concluir(c, a, a.resultado.usage, {
+      chamadasFerramenta: a.resultado.chamadas.length,
+    });
     return {
       ...a.resultado,
       modelo: `${a.candidato.provider}/${a.candidato.model}`,

@@ -105,6 +105,6 @@ import { BriefingFontesService } from '@/briefing/briefing-fontes.service';
     BriefingFontesService,
   ],
   // Usados pelas ferramentas do orquestrador (OrquestradorModule).
-  exports: [AiService, PromptService, AgentesService, RepositorioOrgService, GeradoresTextoService, ChaveOpenAiService],
+  exports: [AiService, DecisoesModeloService, PromptService, AgentesService, RepositorioOrgService, GeradoresTextoService, ChaveOpenAiService],
 })
 export class AiModule {}

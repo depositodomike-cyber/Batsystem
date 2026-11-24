@@ -40,11 +40,14 @@ export function registrarEsquemaPrivilegiado(): void {
 export const CSP = [
   "default-src 'self'",
   // Só os pacotes e versões que o app usa (GD-04): ffmpeg.wasm (services/
-  // ffmpegCortes.ts), onnxruntime e piper (utils/vozNeural.ts). Ao trocar a
-  // versão lá, troque aqui.
+  // ffmpegCortes.ts), onnxruntime e piper (utils/vozNeural.ts) e o onnxruntime
+  // que o transformers.js traz para o ditado local (utils/whisperLocal.ts; a
+  // versão é a de @huggingface/transformers/node_modules/onnxruntime-web). Ao
+  // trocar a versão lá, troque aqui.
   "script-src 'self' 'wasm-unsafe-eval' blob: " +
     "https://unpkg.com/@ffmpeg/core@0.12.10/ " +
     "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/ " +
+    "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/ " +
     "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/",
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",

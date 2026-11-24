@@ -6,13 +6,15 @@
  * parte da interface que o Oracle usa (lang, continuous, onresult, onerror,
  * onend, start, stop): grava o trecho falado com o MediaRecorder, encerra
  * sozinha no silêncio (como o ditado do navegador com `continuous = false`) e
- * transcreve em `POST /ai/audio/transcrever` (Whisper, mesma chave OpenAI do
- * resto do Oracle). O resultado chega como um único resultado final.
+ * transcreve com o Whisper LOCAL (utils/whisperLocal.ts, sem chave). Só se o
+ * local falhar é que tenta `POST /ai/audio/transcrever` (Whisper da OpenAI,
+ * exige chave). O resultado chega como um único resultado final.
  *
  * Só é usada quando `ehDesktop()`; no navegador nada muda.
  */
 import { toast } from "sonner";
 import axios from "./axios";
+import { transcreverLocal, whisperLocalSuportado } from "./whisperLocal";
 
 type Alternativa = { transcript: string; confidence: number };
 type ResultadoFinal = ArrayLike<Alternativa> & { isFinal: boolean };
@@ -137,22 +139,43 @@ export class ReconhecimentoGravado {
       this.fim();
       return;
     }
-    const form = new FormData();
-    form.append("audio", blob, "ditado.webm");
-    form.append("idioma", this.lang.toLowerCase().startsWith("en") ? "en" : "pt");
-    try {
-      const { data } = await axios.post<{ texto?: string }>("/ai/audio/transcrever", form);
-      const texto = (data?.texto ?? "").trim();
-      if (texto) {
-        const final = Object.assign([{ transcript: texto, confidence: 1 }], {
-          isFinal: true,
+    const idioma = this.lang.toLowerCase().startsWith("en") ? "en" : "pt";
+    let texto: string | null = null;
+
+    // 1) Whisper local: sem chave, e o áudio não sai do computador.
+    if (whisperLocalSuportado()) {
+      const aviso = "whisper-local";
+      try {
+        texto = await transcreverLocal(blob, idioma, ({ pct }) => {
+          toast.loading(`Baixando o modelo de voz (só na primeira vez)… ${pct}%`, { id: aviso });
         });
-        this.onresult?.({ resultIndex: 0, results: [final] });
+      } catch (err) {
+        console.warn("[ditado] Whisper local falhou; tentando o servidor.", err);
+      } finally {
+        toast.dismiss(aviso);
       }
-    } catch (err) {
-      const message = mensagemDeErro(err);
-      toast.error(message);
-      this.onerror?.({ error: "network", message });
+    }
+
+    // 2) Servidor (Whisper da OpenAI), só se o local não deu certo.
+    if (texto === null) {
+      const form = new FormData();
+      form.append("audio", blob, "ditado.webm");
+      form.append("idioma", idioma);
+      try {
+        const { data } = await axios.post<{ texto?: string }>("/ai/audio/transcrever", form);
+        texto = (data?.texto ?? "").trim();
+      } catch (err) {
+        const message = mensagemDeErro(err);
+        toast.error(message);
+        this.onerror?.({ error: "network", message });
+      }
+    }
+
+    if (texto) {
+      const final = Object.assign([{ transcript: texto, confidence: 1 }], {
+        isFinal: true,
+      });
+      this.onresult?.({ resultIndex: 0, results: [final] });
     }
     this.fim();
   }

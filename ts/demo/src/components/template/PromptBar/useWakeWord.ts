@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { WAKE_WORD } from "@/configs/wakeWord";
+import { ehDesktop } from "@/utils/desktop";
 
 // ----------------------------------------------------------------------
 // Escuta local da palavra de ativação (Vosk, WebAssembly, código aberto).
@@ -211,6 +212,14 @@ export function useWakeWord({
         };
         // "Pausado" é derivado da prop no retorno; aqui basta "pronto".
         if (vivo) setEstado("escutando");
+        // Oracle Desktop: o ditado depois da palavra é o Whisper local. Carrega
+        // (e na primeira vez baixa) o modelo já agora, para a primeira pergunta
+        // não esperar. Falha aqui não importa: o ditado tenta de novo.
+        if (vivo && ehDesktop()) {
+          void import("@/utils/whisperLocal")
+            .then((w) => w.prepararWhisperLocal())
+            .catch(() => undefined);
+        }
       } catch (e) {
         falhar(e);
       }

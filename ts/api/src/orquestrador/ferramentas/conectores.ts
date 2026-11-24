@@ -65,6 +65,8 @@ export class FerramentasConectores {
   private lerEmails() {
     return definirFerramenta({
       nome: 'ler_emails',
+      // Caixa de entrada muda o tempo todo: prazo curto.
+      cache: { ttlMs: 60000 },
       dadosExternos: true,
       descricao:
         'Lê os e-mails mais recentes da caixa de entrada do PRÓPRIO usuário (Gmail ou Outlook conectado). ' +
@@ -100,6 +102,7 @@ export class FerramentasConectores {
   private lerAgenda() {
     return definirFerramenta({
       nome: 'ler_agenda',
+      cache: { ttlMs: 60000 },
       dadosExternos: true,
       descricao:
         'Lê os próximos compromissos da agenda do PRÓPRIO usuário (Google Agenda conectada): horário, título, local e participantes. ' +
@@ -124,6 +127,7 @@ export class FerramentasConectores {
   private buscarDrive() {
     return definirFerramenta({
       nome: 'buscar_drive',
+      cache: { ttlMs: 2 * 60000 },
       dadosExternos: true,
       descricao:
         'Procura arquivos no Google Drive do PRÓPRIO usuário, por nome ou dentro de uma pasta. Devolve id, nome, tipo e data. ' +
@@ -155,6 +159,7 @@ export class FerramentasConectores {
   private lerArquivoDrive() {
     return definirFerramenta({
       nome: 'ler_arquivo_drive',
+      cache: { ttlMs: 5 * 60000 },
       dadosExternos: true,
       descricao:
         'Lê o texto de um arquivo do Google Drive do PRÓPRIO usuário (documentos, planilhas, PDFs, textos), pelo id vindo de buscar_drive. ' +

@@ -89,6 +89,12 @@ export interface Ferramenta<S extends z.ZodType = z.ZodType> {
    * `especializada`: só quando a execução precisa. Padrão pela categoria.
    */
   nivel?: NivelFerramenta;
+  /**
+   * Reaproveitamento ENTRE execuções (só leituras): por quanto tempo o mesmo
+   * resultado (mesma entrada, mesmo escopo) vale. Ausente = só reaproveita
+   * dentro da mesma execução. Dado dinâmico (e-mail, agenda) leva prazo curto.
+   */
+  cache?: { ttlMs: number };
   executar(entrada: z.output<S>, ctx: ContextoFerramenta): Promise<SaidaFerramenta>;
   /**
    * Frase que o usuário lê no pedido de aprovação ("Salvar 'Plano.md' no

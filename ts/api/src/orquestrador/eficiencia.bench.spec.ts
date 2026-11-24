@@ -30,6 +30,10 @@ import { FerramentasConectores } from './ferramentas/conectores';
 import { FerramentasWeb } from './ferramentas/web';
 import { FerramentasAcoes } from './ferramentas/acoes';
 import { mensagensIniciais } from './orquestrador.service';
+import { CacheResultadosService } from './ferramentas/cache-resultados.service';
+
+/** BENCH_SEM_CACHE_RESULTADOS=1 desliga o reaproveitamento de leituras (para comparar). */
+const SEM_CACHE_RESULTADOS = process.env.BENCH_SEM_CACHE_RESULTADOS === '1';
 
 type Params = Record<string, unknown>;
 const capturados: Params[] = [];
@@ -169,6 +173,8 @@ function montar() {
     { registrar: jest.fn(), registrarObrigatorio: jest.fn() } as never,
     politica,
     { revisarAcao: jest.fn() } as never,
+    undefined,
+    SEM_CACHE_RESULTADOS ? undefined : new CacheResultadosService(),
   );
   return { executor, execucoes, setTamanho: (t: number) => (tamanhoResultado = t) };
 }

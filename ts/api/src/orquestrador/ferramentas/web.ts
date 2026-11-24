@@ -264,6 +264,7 @@ export class FerramentasWeb {
   private abrirPagina() {
     return definirFerramenta({
       nome: 'abrir_pagina',
+      cache: { ttlMs: 30 * 60000 },
       dadosExternos: true,
       descricao:
         'Abre uma página da web (ou um PDF público) e devolve o texto dela. Use quando o usuário mandar um link, ' +

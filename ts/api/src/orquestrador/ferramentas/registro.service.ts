@@ -92,6 +92,18 @@ export class RegistroFerramentasService {
 
   private readonly categoriaPadrao = new Map<string, CategoriaFerramenta>();
 
+  /**
+   * Regras de reaproveitamento: só leituras (escrita nunca), e nada do
+   * computador (o estado da máquina muda entre uma chamada e outra).
+   */
+  politicaCache(nome: string): { reaproveitavel: boolean; ttlMs?: number } {
+    const f = this.ferramentas.get(nome);
+    if (!f || f.risco !== 'leitura' || this.classificacao(nome)?.categoria === 'desktop') {
+      return { reaproveitavel: false };
+    }
+    return { reaproveitavel: true, ...(f.cache ? { ttlMs: f.cache.ttlMs } : {}) };
+  }
+
   private registrar(f: Ferramenta, categoria: CategoriaFerramenta): void {
     this.categoriaPadrao.set(f.nome, categoria);
     if (this.ferramentas.has(f.nome)) {

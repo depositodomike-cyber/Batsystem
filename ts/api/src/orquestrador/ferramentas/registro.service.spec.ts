@@ -391,3 +391,13 @@ describe('classificação das ferramentas (descoberta progressiva)', () => {
     expect(registro.classificacao('inexistente')).toBeUndefined();
   });
 });
+
+describe('regras de reaproveitamento', () => {
+  it('leituras reaproveitam (com prazo quando declarado); escritas nunca', () => {
+    const { registro } = montar();
+    expect(registro.politicaCache('buscar_memoria')).toEqual({ reaproveitavel: true, ttlMs: 120_000 });
+    expect(registro.politicaCache('consultar_agente')).toEqual({ reaproveitavel: true });
+    expect(registro.politicaCache('salvar_no_repositorio')).toEqual({ reaproveitavel: false });
+    expect(registro.politicaCache('inexistente')).toEqual({ reaproveitavel: false });
+  });
+});

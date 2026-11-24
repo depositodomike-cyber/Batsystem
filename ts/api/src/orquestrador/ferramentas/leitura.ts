@@ -82,6 +82,8 @@ export class FerramentasLeitura {
     return definirFerramenta({
       nome: 'buscar_memoria',
       categoria: 'memoria',
+      // A memória muda pouco; qualquer escrita do usuário pelo Oracle limpa antes.
+      cache: { ttlMs: 2 * 60000 },
       descricao:
         'Busca na memória do usuário: notas do vault, documentos do Repositório da organização e fatos do Perfil Pessoal. ' +
         'Use para qualquer pergunta sobre o que o usuário sabe, anotou, decidiu ou guardou. ' +
@@ -128,6 +130,7 @@ export class FerramentasLeitura {
     return definirFerramenta({
       nome: 'buscar_web',
       categoria: 'web',
+      cache: { ttlMs: 15 * 60000 },
       dadosExternos: true,
       descricao:
         'Pesquisa na internet e devolve um resumo com as páginas citadas. ' +
@@ -168,6 +171,7 @@ export class FerramentasLeitura {
     return definirFerramenta({
       nome: 'listar_agentes',
       categoria: 'agentes',
+      cache: { ttlMs: 5 * 60000 },
       descricao:
         'Lista os agentes especialistas disponíveis para este usuário, com id, @menção e quando usar cada um. ' +
         'Use antes de consultar_agente quando não souber qual especialista combina com a tarefa.',

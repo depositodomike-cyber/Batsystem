@@ -16,6 +16,7 @@ import { ConectoresModule } from '@/conectores/conectores.module';
 import { PoliticaExecucaoService } from './politica.service';
 import { RevisorSegurancaService } from './revisor.service';
 import { RegistroFerramentasService } from './ferramentas/registro.service';
+import { CacheResultadosService } from './ferramentas/cache-resultados.service';
 import { RoteadorService } from './roteador.service';
 import { PlanejadorService } from './planejador.service';
 import { ExecutorService } from './executor.service';
@@ -49,6 +50,7 @@ import { OrquestradorController } from './orquestrador.controller';
     FerramentasDesktop,
     FerramentasAcoes,
     RegistroFerramentasService,
+    CacheResultadosService,
     PoliticaExecucaoService,
     RevisorSegurancaService,
     RoteadorService,

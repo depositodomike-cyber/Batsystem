@@ -27,6 +27,7 @@ import {
   selecionarFerramentas,
 } from './ferramentas-progressivas';
 import type { CategoriaFerramenta } from './ferramentas/ferramenta';
+import { CacheResultadosService, haQuantoTempo } from './ferramentas/cache-resultados.service';
 import {
   compactarResultados,
   DEFINICAO_RELER,
@@ -372,6 +373,8 @@ export class ExecutorService {
     private readonly revisor: RevisorSegurancaService,
     /** Flags (ex.: ORQUESTRADOR_FERRAMENTAS_PROGRESSIVAS); ausente nos specs. */
     @Optional() private readonly config?: ConfigService,
+    /** Reaproveitamento de leituras (ausente nos specs antigos: sempre executa). */
+    @Optional() private readonly cache?: CacheResultadosService,
   ) {}
 
   async executar(p: {
@@ -597,6 +600,7 @@ export class ExecutorService {
     });
     evento(r.ok ? 'concluida' : 'falhou', r.ok ? undefined : r.erro);
     if (!r.ok) return erro(a.idChamada, r.erro);
+    this.cache?.invalidarUsuario({ empresaId: ctx.user.empresaId, usuarioId: ctx.user.id });
     estado.usadas = [...new Set([...estado.usadas, a.ferramenta])];
     return { tipo: 'resultado', idChamada: a.idChamada, conteudo: embrulharResultado(a.ferramenta, r.conteudo) };
   }
@@ -1011,16 +1015,50 @@ export class ExecutorService {
       return null;
     }
 
-    // Leitura permitida: roda agora.
+    // Leitura permitida: roda agora — ou reaproveita um resultado idêntico já
+    // obtido (a permissão acabou de ser conferida acima, como em qualquer chamada).
     exec.aoEtapa({ chave, ferramenta: c.nome, descricao, status: 'executando' });
-    const resultado = await this.registro.executar(c.nome, c.entrada, {
-      ...ctx,
-      execucao: { id: exec.execucaoId, etapaId: etapa.id, ...(this.ehDireto(exec, turno, indice) ? { comandoDireto: true } : {}) },
-    });
+    const regra = this.registro.politicaCache?.(c.nome) ?? { reaproveitavel: false };
+    const escopo = {
+      empresaId: ctx.user.empresaId,
+      usuarioId: ctx.user.id,
+      organizacaoId: ctx.organizacaoId,
+      repositorioId: ctx.repositorioId,
+    };
+    const guardado =
+      this.cache && regra.reaproveitavel
+        ? this.cache.obter(escopo, c.nome, c.entrada, { execucaoId: exec.execucaoId, ttlMs: regra.ttlMs })
+        : undefined;
+    const resultado = guardado
+      ? {
+          ok: true as const,
+          conteudo:
+            `(Resultado reaproveitado${guardado.escopo === 'execucao' && guardado.etapa ? ` da etapa ${guardado.etapa}` : ''}, obtido ${haQuantoTempo(guardado.obtidoEm, this.cache!.agora())}; não foi consultado de novo.)\n` +
+            guardado.conteudo,
+          fontes: guardado.fontes,
+        }
+      : await this.registro.executar(c.nome, c.entrada, {
+          ...ctx,
+          execucao: { id: exec.execucaoId, etapaId: etapa.id, ...(this.ehDireto(exec, turno, indice) ? { comandoDireto: true } : {}) },
+        });
+    if (!guardado && resultado.ok && this.cache && regra.reaproveitavel) {
+      this.cache.guardar(
+        escopo,
+        c.nome,
+        c.entrada,
+        { conteudo: resultado.conteudo, fontes: resultado.fontes, obtidoEm: this.cache.agora(), etapa: chave },
+        { execucaoId: exec.execucaoId, ttlMs: regra.ttlMs },
+      );
+    }
+    // Escrita que a política deixou rodar sem aprovação: também limpa o cache do usuário.
+    if (!guardado && resultado.ok && perfil && perfil.risco !== 'leitura') {
+      this.cache?.invalidarUsuario({ empresaId: ctx.user.empresaId, usuarioId: ctx.user.id });
+    }
     await this.prisma.etapaExecucao.update({
       where: { id: etapa.id },
       data: resultado.ok
         ? {
+            ...(guardado ? { reaproveitada: true } : {}),
             status: 'concluida',
             saida: {
               conteudo: this.registro.redigirSaida(c.nome, resultado.conteudo),
@@ -1035,7 +1073,7 @@ export class ExecutorService {
       usuarioId: ctx.user.id,
       execucaoId: exec.execucaoId,
       etapaId: etapa.id,
-      evento: resultado.ok ? 'ferramenta.executada' : 'ferramenta.falhou',
+      evento: guardado ? 'ferramenta.reaproveitada' : resultado.ok ? 'ferramenta.executada' : 'ferramenta.falhou',
       ferramenta: c.nome,
       risco: riscoRotulo,
       detalhes: {

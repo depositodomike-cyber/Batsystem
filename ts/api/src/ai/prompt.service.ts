@@ -6,6 +6,8 @@ import {
   buildWebUser,
   extrairFontesVault,
   montarBlocoMemoria,
+  ORCAMENTO_MEMORIA_AMPLO,
+  ORCAMENTO_MEMORIA_PADRAO,
   MEMORIA_MAX_NOTAS,
   SYSTEM_ROTA,
   SYSTEM_VAULT,
@@ -331,7 +333,19 @@ export class PromptService {
     organizacaoId: string | null,
     repositorioId: string | null,
     texto: string,
+    /**
+     * Recuperação progressiva (orquestrador): `ampla` aumenta o número de
+     * notas e o tamanho dos trechos; `pagina` > 1 pula as já vistas e traz as
+     * próximas por relevância. Sem isso, é exatamente a busca do Assistente.
+     */
+    opts: { profundidade?: 'normal' | 'ampla'; pagina?: number } = {},
   ): Promise<{ bloco: string; titulos: string[] }> {
+    const orcamento =
+      opts.profundidade === 'ampla' ? ORCAMENTO_MEMORIA_AMPLO : ORCAMENTO_MEMORIA_PADRAO;
+    const pagina = Math.max(1, Math.floor(opts.pagina ?? 1));
+    const pular = (pagina - 1) * orcamento.maxNotas;
+    // Caminho padrão (Assistente): exatamente a busca de sempre.
+    const aprofundar = opts.profundidade === 'ampla' || pagina > 1;
     try {
       // Busca uma margem além do teto para o orçamento poder escolher.
       const [doPerfil, daOrganizacao, doVault] = await Promise.all([
@@ -339,14 +353,26 @@ export class PromptService {
         // fatos que casam com a pergunta — nunca o perfil inteiro.
         this.perfil.trechosRelevantes(user.id, texto),
         this.repositorioOrg
-          .search(user.empresaId, organizacaoId, texto)
+          .search(
+            user.empresaId,
+            organizacaoId,
+            texto,
+            ...(aprofundar ? [pular + orcamento.maxNotas] : []),
+          )
           .catch((err: unknown) => {
             this.logger.warn(
               `Falha ao buscar no Repositório da organização: ${String(err)}`,
             );
             return [];
           }),
-        this.vault.search(user.empresaId, repositorioId, texto, MEMORIA_MAX_NOTAS + 2),
+        this.vault.search(
+          user.empresaId,
+          repositorioId,
+          texto,
+          pular + orcamento.maxNotas + 2,
+          // Página seguinte: só o que casa (as "mais recentes" já vieram na primeira).
+          ...(pagina > 1 ? [{ semFallback: true }] : []),
+        ),
       ]);
       // As cópias dos .md do perfil no índice saem: o perfil já entrou acima,
       // recortado, direto da fonte da verdade.
@@ -355,7 +381,9 @@ export class PromptService {
         ...daOrganizacao,
         ...doVault.filter((n) => !n.path.startsWith(`${PASTA_PERFIL}/`)),
       ];
-      return montarBlocoMemoria(hits, texto);
+      // O perfil (curto, recortado) só entra na primeira página.
+      const pagos = pagina > 1 ? hits.slice(doPerfil.length).slice(pular) : hits;
+      return montarBlocoMemoria(pagos, texto, orcamento);
     } catch (err) {
       this.logger.warn(`Falha ao recuperar notas do Vault: ${String(err)}`);
       return { bloco: '', titulos: [] };

@@ -81,17 +81,38 @@ export function trechoRelevante(
  * incluídos (só eles podem ser citados como fonte). Bloco vazio quando não há
  * nota — o `buildVaultUser` troca pelo aviso de "nenhuma nota sincronizada".
  */
+/** Orçamento do bloco MEMÓRIA. O padrão é o do Assistente; `ampla` é o aprofundamento. */
+export interface OrcamentoMemoria {
+  maxNotas: number;
+  notaChars: number;
+  totalChars: number;
+}
+
+export const ORCAMENTO_MEMORIA_PADRAO: OrcamentoMemoria = {
+  maxNotas: MEMORIA_MAX_NOTAS,
+  notaChars: MEMORIA_NOTA_CHARS,
+  totalChars: MEMORIA_TOTAL_CHARS,
+};
+
+/** Busca aprofundada (pedida explicitamente pelo orquestrador): mais notas e trechos maiores. */
+export const ORCAMENTO_MEMORIA_AMPLO: OrcamentoMemoria = {
+  maxNotas: 12,
+  notaChars: 1500,
+  totalChars: 14000,
+};
+
 export function montarBlocoMemoria(
   notas: NotaVault[],
   texto: string,
+  orcamento: OrcamentoMemoria = ORCAMENTO_MEMORIA_PADRAO,
 ): { bloco: string; titulos: string[] } {
   const termos = termosBusca(texto);
   const partes: string[] = [];
   const titulos: string[] = [];
   let usado = 0;
-  for (const n of notas.slice(0, MEMORIA_MAX_NOTAS)) {
-    if (usado >= MEMORIA_TOTAL_CHARS) break;
-    const budget = Math.min(MEMORIA_NOTA_CHARS, MEMORIA_TOTAL_CHARS - usado);
+  for (const n of notas.slice(0, orcamento.maxNotas)) {
+    if (usado >= orcamento.totalChars) break;
+    const budget = Math.min(orcamento.notaChars, orcamento.totalChars - usado);
     const trecho = trechoRelevante(n.conteudo, termos, budget);
     if (!trecho.trim()) continue;
     partes.push(`### ${n.titulo}\n${trecho}`);

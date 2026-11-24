@@ -244,7 +244,25 @@ const CENARIOS: Cenario[] = [
       { texto: RESPOSTA },
     ],
   },
+  {
+    // Investigação profunda: 12 leituras grandes (20k caracteres, o teto real de
+    // uma ferramenta) — o caso em que o histórico passa do limiar de compactação.
+    nome: 'investigacao_profunda',
+    pedido: 'Monte um dossiê completo do projeto Aurora com tudo o que existe.',
+    historico: historicoLongo,
+    tamanhoResultado: 20_000,
+    limites: { maxTurnos: 14, maxChamadas: 20, orcamentoTokens: 5_000_000 },
+    turnos: [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        chamadas: [{ nome: 'buscar_memoria', entrada: { consulta: `Aurora parte ${i + 1}` } }],
+      })),
+      { texto: RESPOSTA },
+    ],
+  },
 ];
+
+/** BENCH_SEM_COMPACTACAO=1 desliga a compactação (para comparar). */
+const SEM_COMPACTACAO = process.env.BENCH_SEM_COMPACTACAO === '1';
 
 function respostaDoModelo(t: Turno, n: number): Params {
   if (t.chamadas?.length) {
@@ -280,7 +298,16 @@ async function rodarCenario(c: Cenario): Promise<ResultadoCenario> {
   roteiro = (n) => {
     const t = c.turnos[Math.min(turnoModelo++, c.turnos.length - 1)];
     const r = respostaDoModelo(t, n);
-    saidas.push((r.usage as { output_tokens: number }).output_tokens);
+    const saida = (r.usage as { output_tokens: number }).output_tokens;
+    saidas.push(saida);
+    // O usage devolvido ao Oracle é o da simulação (com cache), como a API faria.
+    const m = simular(capturados, saidas).at(-1)!;
+    r.usage = {
+      input_tokens: m.entrada - m.lido - m.gravado,
+      output_tokens: saida,
+      cache_read_input_tokens: m.lido,
+      cache_creation_input_tokens: m.gravado,
+    };
     return r;
   };
   const { executor, execucoes, setTamanho } = montar();
@@ -292,7 +319,11 @@ async function rodarCenario(c: Cenario): Promise<ResultadoCenario> {
     plano: `Objetivo: ${c.pedido}\nEtapas: buscar o necessário e responder.`,
     mensagens: mensagensIniciais(c.historico ?? [], c.pedido),
     aoEtapa: () => undefined,
-    limites: { ...LIMITES_PADRAO, ...c.limites },
+    limites: {
+      ...LIMITES_PADRAO,
+      ...c.limites,
+      ...(SEM_COMPACTACAO ? { limiarCompactacao: Number.POSITIVE_INFINITY } : {}),
+    },
   });
   const medidas = simular(capturados, saidas);
   const soma = (k: keyof Medida) => medidas.reduce((s, m) => s + m[k], 0);

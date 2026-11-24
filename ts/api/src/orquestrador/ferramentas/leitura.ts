@@ -84,7 +84,8 @@ export class FerramentasLeitura {
       descricao:
         'Busca na memória do usuário: notas do vault, documentos do Repositório da organização e fatos do Perfil Pessoal. ' +
         'Use para qualquer pergunta sobre o que o usuário sabe, anotou, decidiu ou guardou. ' +
-        'Devolve trechos relevantes com o título de cada nota. Pode ser chamada várias vezes com consultas diferentes.',
+        'Devolve trechos relevantes com o título de cada nota. Pode ser chamada várias vezes com consultas diferentes. ' +
+        'Se faltar informação, aprofunde: profundidade "ampla" traz mais notas e trechos maiores; pagina 2, 3… traz as próximas.',
       esquema: z.object({
         consulta: z
           .string()
@@ -92,15 +93,27 @@ export class FerramentasLeitura {
           .min(2)
           .max(500)
           .describe('O que procurar, em linguagem natural ou palavras-chave.'),
+        profundidade: z
+          .enum(['normal', 'ampla'])
+          .optional()
+          .describe('"ampla" para investigar a fundo (mais notas, trechos maiores).'),
+        pagina: z
+          .number()
+          .int()
+          .min(1)
+          .max(10)
+          .optional()
+          .describe('Página de resultados (2 em diante traz as notas seguintes por relevância).'),
       }),
       risco: 'leitura',
       permissao: 'ia.usar',
-      executar: async ({ consulta }, ctx) => {
+      executar: async ({ consulta, profundidade, pagina }, ctx) => {
         const { bloco, titulos } = await this.prompt.recuperarMemoria(
           ctx.user,
           ctx.organizacaoId,
           ctx.repositorioId,
           consulta,
+          ...(profundidade || pagina ? [{ profundidade, pagina }] : []),
         );
         if (!bloco.trim()) {
           return { conteudo: 'Nenhuma nota encontrada para esta consulta.' };

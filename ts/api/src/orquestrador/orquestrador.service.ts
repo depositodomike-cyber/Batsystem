@@ -133,8 +133,25 @@ export function modoDireto(
   return 'auto';
 }
 
-/** Teto de cada resposta antiga no histórico mandado ao modelo. */
+/** Teto de cada resposta RECENTE no histórico mandado ao modelo. */
 const RESPOSTA_HISTORICO_CHARS = 4000;
+/** Turnos mais recentes que vão com a resposta inteira (até o teto acima). */
+const TURNOS_RECENTES = 4;
+/** Teto das respostas mais antigas: o essencial para manter o fio da conversa. */
+const RESPOSTA_ANTIGA_CHARS = 800;
+
+/**
+ * Resposta antiga recortada: a pergunta vai inteira (é o que dá o fio da
+ * conversa), a resposta fica com o começo e a marca de que foi resumida. É
+ * determinístico — nenhuma chamada extra de IA — e estável entre turnos, então
+ * não atrapalha o prompt caching.
+ */
+function respostaDoHistorico(resposta: string, recente: boolean): string {
+  const teto = recente ? RESPOSTA_HISTORICO_CHARS : RESPOSTA_ANTIGA_CHARS;
+  if (resposta.length <= teto) return resposta;
+  const corte = resposta.slice(0, teto);
+  return recente ? corte : `${corte.trimEnd()}… (resposta resumida)`;
+}
 
 /**
  * Converte o histórico do Assistente (pares pergunta/resposta) em mensagens
@@ -146,13 +163,14 @@ export function mensagensIniciais(
   referencia?: string,
 ): MensagemComFerramentas[] {
   const msgs: MensagemComFerramentas[] = [];
-  for (const t of historico) {
+  const inicioRecentes = historico.length - TURNOS_RECENTES;
+  historico.forEach((t, i) => {
     msgs.push({ papel: 'user', blocos: [{ tipo: 'texto', texto: t.pergunta }] });
     msgs.push({
       papel: 'assistant',
-      blocos: [{ tipo: 'texto', texto: t.resposta.slice(0, RESPOSTA_HISTORICO_CHARS) }],
+      blocos: [{ tipo: 'texto', texto: respostaDoHistorico(t.resposta, i >= inicioRecentes) }],
     });
-  }
+  });
   const ref = referencia?.trim();
   msgs.push({
     papel: 'user',

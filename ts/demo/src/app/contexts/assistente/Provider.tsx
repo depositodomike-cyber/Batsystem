@@ -85,6 +85,9 @@ function msgErro(e: unknown, fallback: string): string {
  * um par só, com cada resposta rotulada pelo agente — o modelo enxerga quem
  * disse o quê sem que a pergunta se repita.
  */
+/** Turnos de histórico mandados à IA (o mesmo teto que o servidor aceita). */
+const MAX_TURNOS_HISTORICO = 12;
+
 function historicoDe(turnos: Turno[]): HistoricoTurno[] {
   const pares: HistoricoTurno[] = [];
   for (const t of turnos) {
@@ -97,7 +100,9 @@ function historicoDe(turnos: Turno[]): HistoricoTurno[] {
       pares.push({ pergunta: t.pergunta, resposta });
     }
   }
-  return pares;
+  // Conversas longas: os turnos mais recentes. Sem isto, o 13º turno era
+  // recusado pelo /ai/orquestrar (400) e a pergunta não saía.
+  return pares.slice(-MAX_TURNOS_HISTORICO);
 }
 
 /** A execução do turno (ou uma vazia, para começar a preencher). */

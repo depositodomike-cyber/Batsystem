@@ -108,6 +108,17 @@ describe('RegistroFerramentasService', () => {
           maxLength: 500,
           description: 'O que procurar, em linguagem natural ou palavras-chave.',
         },
+        profundidade: {
+          type: 'string',
+          enum: ['normal', 'ampla'],
+          description: '"ampla" para investigar a fundo (mais notas, trechos maiores).',
+        },
+        pagina: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 10,
+          description: 'Página de resultados (2 em diante traz as notas seguintes por relevância).',
+        },
       },
       required: ['consulta'],
       additionalProperties: false,

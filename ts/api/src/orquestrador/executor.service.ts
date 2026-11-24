@@ -19,6 +19,13 @@ import type { ModeloUsado } from '@/ai/alfred/tipos';
 import { comDetalheExecucao } from '@/ai/contexto-execucao';
 import { somarUsage } from '@/ai/uso-llm';
 import { diagnosticarExecucao, type SinalDesperdicio } from './diagnostico';
+import {
+  compactarResultados,
+  DEFINICAO_RELER,
+  limiarCompactacao,
+  NOME_RELER,
+  relerResultado,
+} from './compactacao';
 
 /** Freios de uma execução. Atingido qualquer um, o próximo turno só responde. */
 export interface Limites {
@@ -32,6 +39,12 @@ export interface Limites {
   concorrencia: number;
   /** Teto de saída por turno. */
   maxTokensTurno: number;
+  /**
+   * Histórico estimado (tokens) a partir do qual os resultados antigos são
+   * compactados (recuperáveis por `reler_resultado`). Padrão adaptativo: mais
+   * tarde quando o cache do provedor está ativo (ver compactacao.ts).
+   */
+  limiarCompactacao?: number;
 }
 
 export const LIMITES_PADRAO: Limites = {
@@ -105,6 +118,12 @@ export interface EstadoExecutor {
   limiteAtingido?: LimiteAtingido;
   /** Quantas vezes a execução foi retomada após queda (entra nas chaves das etapas). */
   retomadas?: number;
+  /** Originais dos resultados compactados (por etapa), para `reler_resultado`. */
+  resultadosCompletos?: Record<string, string>;
+  /** Etapa de cada chamada do modelo (id da chamada → chave), referência da compactação. */
+  etapaPorChamada?: Record<string, string>;
+  /** Quantas compactações a execução já teve. */
+  compactacoes?: number;
   /** O turno parado: resultados já prontos (null = aguardando) e as pendências. */
   pendente?: {
     blocos: (BlocoConversa | null)[];
@@ -582,7 +601,13 @@ export class ExecutorService {
       // Conversa restrita ao repositório: nada de web nem de contas conectadas.
       .filter((f) => !(ctx.somenteRepositorio && f.dadosExternos))
       .map((f) => f.nome);
-    const definicoes = this.registro.definicoes(permitidas);
+    const definicoesBase = this.registro.definicoes(permitidas);
+    // `reler_resultado` só aparece depois que algo foi compactado (é interna
+    // ao executor: lê o estado desta execução, nada além).
+    const definicoes = () =>
+      estado.resultadosCompletos && Object.keys(estado.resultadosCompletos).length
+        ? [...definicoesBase, DEFINICAO_RELER]
+        : definicoesBase;
     const fontes = new Map<string, Fonte>(estado.fontes);
     const usadas = new Set(estado.usadas);
     let ultimoModelo: ModeloUsado | undefined;
@@ -612,6 +637,10 @@ export class ExecutorService {
         }
       }
       const direto = turno === 1 && estado.turno === 0 ? exec.primeiraChamada : undefined;
+      const limiar = limiarCompactacao(estado.usage.cacheLeitura, limites.limiarCompactacao);
+      if (!direto && compactarResultados(estado, limiar)) {
+        estado.compactacoes = (estado.compactacoes ?? 0) + 1;
+      }
       const r = direto
         ? {
             texto: '',
@@ -625,7 +654,7 @@ export class ExecutorService {
         mensagens: comPlano(exec.plano, estado.mensagens),
         // As definições vão sempre: o histórico pode ter chamadas antigas e
         // a Anthropic exige as ferramentas declaradas para lê-las.
-        ferramentas: definicoes,
+        ferramentas: definicoes(),
         // Com limite atingido, este turno só pode responder.
         escolha: estado.limiteAtingido ? 'nenhuma' : 'auto',
         maxTokens: limites.maxTokensTurno,
@@ -696,7 +725,17 @@ export class ExecutorService {
     if (!dentroDaCota) {
       return erro(c.id, 'Limite de chamadas desta execução atingido. Responda com o que já tem.');
     }
+    // Releitura de um resultado compactado: lê o estado desta execução, sem
+    // etapa nova nem política (não sai nada do Oracle, não age em nada).
+    if (c.nome === NOME_RELER) {
+      const ref = typeof c.entrada.etapa === 'string' ? c.entrada.etapa : '';
+      const original = relerResultado(estado, ref);
+      return original
+        ? { tipo: 'resultado', idChamada: c.id, conteudo: original }
+        : erro(c.id, `Não há resultado compactado com a referência "${ref}".`);
+    }
     const chave = chaveEtapa(turno, indice, estado.retomadas);
+    (estado.etapaPorChamada ??= {})[c.id] = chave;
     etapasTurno.push(chave);
     const descricao = descreverChamada(c.nome, c.entrada);
     const perfil = this.registro.perfil(c.nome);

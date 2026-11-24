@@ -1,5 +1,13 @@
 // Import Dependencies
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useLocation } from "react-router";
 import { toast } from "sonner";
 import clsx from "clsx";
@@ -173,6 +181,28 @@ const COR_POR_KIND = {
   nota: null,
 } satisfies Record<Kind, string | null>;
 
+// ---- Knowledge Sphere (segunda modalidade, 3D) ----
+// Carregada sob demanda: o three.js só entra no bundle quando a Sphere abre.
+const KnowledgeSphere = lazy(
+  () => import("./knowledge-sphere/KnowledgeSphere"),
+);
+type ModoGrafo = "grafo" | "esfera";
+const MODO_KEY = "ceo-os:grafo-modo";
+function lerModoGrafo(): ModoGrafo {
+  try {
+    return localStorage.getItem(MODO_KEY) === "esfera" ? "esfera" : "grafo";
+  } catch {
+    return "grafo";
+  }
+}
+function salvarModoGrafo(m: ModoGrafo): void {
+  try {
+    localStorage.setItem(MODO_KEY, m);
+  } catch {
+    /* modo privado */
+  }
+}
+
 // ----------------------------------------------------------------------
 
 export default function MemoriaGrafo() {
@@ -237,6 +267,15 @@ export default function MemoriaGrafo() {
     [itens],
   );
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_INICIAIS);
+  // Grafo tradicional (canvas 2D) ou Knowledge Sphere (3D). Mesmos dados.
+  const [modo, setModo] = useState<ModoGrafo>(lerModoGrafo);
+  const trocarModo = useCallback((m: ModoGrafo) => {
+    setModo(m);
+    salvarModoGrafo(m);
+    // A seleção é de quem desenhou: o outro modo começa sem nada selecionado.
+    setSelecao(null);
+  }, []);
+  const pathsDasNotas = useMemo(() => itens.map((i) => i.path), [itens]);
   /**
    * Categorias macro vindas do backend. O grafo é montado no navegador, mas a
    * classificação mora no servidor (custa uma chamada de IA por nota) — então
@@ -1635,7 +1674,9 @@ export default function MemoriaGrafo() {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [graph, isDark]);
+    // `modo`: o canvas só existe no modo grafo; ao voltar da Sphere a simulação
+    // precisa montar de novo (no modo esfera o effect sai cedo, sem canvas).
+  }, [graph, isDark, modo]);
 
   return (
     <Page title={`Repositório · ${product.name}`}>
@@ -1646,10 +1687,34 @@ export default function MemoriaGrafo() {
       >
         {/* `touch-none`: sem isso o navegador consome o gesto para rolar/dar
             zoom na página e o pan/pinça do grafo nunca recebe os eventos. */}
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 h-full w-full touch-none"
-        />
+        {modo === "grafo" ? (
+          <canvas
+            ref={canvasRef}
+            className="absolute inset-0 h-full w-full touch-none"
+          />
+        ) : (
+          graph.nodes.length > 0 && (
+            <Suspense
+              fallback={
+                <div className="absolute inset-0 grid place-items-center bg-[#060406]">
+                  <Spinner className="size-5" />
+                </div>
+              }
+            >
+              <KnowledgeSphere
+                graph={graph}
+                categorias={categorias}
+                notas={pathsDasNotas}
+                itensPorPath={itensPorPath}
+                selecao={selecao}
+                onSelecao={setSelecao}
+                onAbrirNota={(path, titulo) => setNota({ path, titulo })}
+                comandosRef={comandosRef}
+                tipRef={tipRef}
+              />
+            </Suspense>
+          )
+        )}
 
         {/* Canto superior direito: botão de sincronizar + status com a IA. */}
         {/* `max-w` + `end-2` no celular: com 224px fixos o overlay cobria boa
@@ -1657,6 +1722,35 @@ export default function MemoriaGrafo() {
         <div className="absolute end-2 top-2 z-10 flex max-w-[calc(100%-1rem)] flex-col items-end gap-1.5 sm:end-4 sm:top-4 sm:max-w-none">
           <div className="flex items-center gap-2">
             <RepositorioViewSelect compact />
+            {/* Modalidade de visualização: Grafo tradicional ou Sphere 3D. */}
+            <div
+              role="radiogroup"
+              aria-label="Modo de visualização"
+              className="dark:border-dark-600 dark:bg-dark-800/70 flex h-8 items-center rounded-md border border-gray-200 bg-white/70 p-0.5 shadow-sm backdrop-blur-sm"
+            >
+              {(
+                [
+                  ["grafo", "Grafo"],
+                  ["esfera", "Sphere"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={modo === id}
+                  onClick={() => modo !== id && trocarModo(id)}
+                  className={clsx(
+                    "text-tiny h-full rounded px-2 transition-colors",
+                    modo === id
+                      ? "bg-primary-500/15 text-primary-600 dark:text-primary-400"
+                      : "dark:text-dark-300 text-gray-500 hover:text-gray-800 dark:hover:text-white",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <AdicionarWidget
               onAdicionar={widgets.adicionar}
               emUso={widgetsEmUso}
@@ -1678,7 +1772,7 @@ export default function MemoriaGrafo() {
 
           {/* Camadas do grafo. A bolinha usa a mesma cor do nó, então a linha
               também funciona como legenda. */}
-          {graph.nodes.length > 0 && (
+          {modo === "grafo" && graph.nodes.length > 0 && (
             <div className="flex flex-wrap items-center justify-end gap-1">
               {CHIPS.map((chip) => {
                 const total = chip.camadas.reduce((s, k) => s + camadas[k], 0);
@@ -1756,7 +1850,7 @@ export default function MemoriaGrafo() {
         </div>
 
         {/* Dica: entidade e relação são os dois caminhos para o contexto. */}
-        {!loading && graph.nodes.length > 0 && (
+        {modo === "grafo" && !loading && graph.nodes.length > 0 && (
           <span className="dark:bg-dark-700/70 dark:text-dark-300 text-tiny pointer-events-none absolute start-4 bottom-4 z-10 rounded-md bg-white/70 px-2 py-1 text-gray-500 backdrop-blur-sm">
             {filtros.categoria ||
             filtros.pessoa ||

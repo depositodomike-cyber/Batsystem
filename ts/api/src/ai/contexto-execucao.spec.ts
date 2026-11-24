@@ -102,3 +102,20 @@ describe('contexto da execução', () => {
     expect(decisoes.registrar.mock.calls[0][0].execucaoId).toBeUndefined();
   });
 });
+
+describe('folga de saída para modelos que raciocinam', () => {
+  it('passo curto vai ao provedor com o piso; a análise do Alfred usa o teto pedido', async () => {
+    const { service, decisoes } = montar();
+    await service.completar('e1', 'u1', 'S', 'U', 8, 'completar', { semDiretrizes: true });
+    expect(complete.mock.calls[0][0].maxTokens).toBe(1024);
+    const analise = decisoes.registrar.mock.calls[0][0].analise;
+    expect(analise.complexidade).toBe(1);
+    expect(analise.saidaEstimada).toBe(8);
+  });
+
+  it('tetos maiores que o piso não mudam', async () => {
+    const { service } = montar();
+    await service.completar('e1', 'u1', 'S', 'U', 16000, 'analise');
+    expect(complete.mock.calls[0][0].maxTokens).toBe(16000);
+  });
+});

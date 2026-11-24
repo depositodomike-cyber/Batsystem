@@ -85,6 +85,17 @@ interface Atendimento<T> {
   tentativas: TentativaFalha[];
 }
 
+/**
+ * Teto MÍNIMO de saída enviado ao provedor. Passos internos pedem respostas
+ * curtíssimas (roteador: 80 tokens; rota do Auto: 8; título: 24), mas modelos
+ * que raciocinam gastam o teto antes de escrever — medido no Alfred Free: o
+ * roteador recebia texto VAZIO (80 de saída, 83 de raciocínio) e todo pedido
+ * caía na rota direta. A folga não encarece modelos que não raciocinam (eles
+ * param sozinhos); o Alfred continua analisando a tarefa pelo teto pedido.
+ */
+export const PISO_SAIDA_TOKENS = 1024;
+const comFolga = (maxTokens: number) => Math.max(maxTokens, PISO_SAIDA_TOKENS);
+
 /** Enquadramento da plataforma, anexado ao prompt da persona. */
 const PLATFORM_FRAMING = `Você atua dentro do Oracle, o sistema pessoal de inteligência do seu dono — uma central que reúne conhecimento, investigações, automações, monitoramento e produtividade pessoal de uma única pessoa.
 Responda em português do Brasil, de forma prática, estruturada e objetiva.
@@ -707,7 +718,7 @@ ${PLATFORM_FRAMING}`;
         model: candidato.model,
         system: systemFinal,
         user,
-        maxTokens,
+        maxTokens: comFolga(maxTokens),
       }),
     );
     const modelo = this.concluir(c, a, a.resultado.usage);
@@ -750,7 +761,7 @@ ${PLATFORM_FRAMING}`;
         model: candidato.model,
         system: systemFinal,
         user,
-        maxTokens,
+        maxTokens: comFolga(maxTokens),
       };
       return provider.completeWeb
         ? provider.completeWeb(params)
@@ -828,7 +839,7 @@ ${PLATFORM_FRAMING}`;
         system: systemFinal,
         mensagens: p.mensagens,
         ferramentas: p.ferramentas,
-        maxTokens,
+        maxTokens: comFolga(maxTokens),
         escolha: p.escolha,
       }),
     );

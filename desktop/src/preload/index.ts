@@ -35,6 +35,16 @@ const oracleDesktop = Object.freeze({
     importarAmbienteDev(): Promise<unknown> {
       return ipcRenderer.invoke("oracle:backend:importar-dev");
     },
+    /** Quais integrações têm credenciais do app gravadas (só sim/não). */
+    credenciaisConfiguradas(): Promise<unknown> {
+      return ipcRenderer.invoke("oracle:backend:credenciais:estado");
+    },
+    /** Grava client id/secret de uma integração (confirmação nativa; não troca o banco). */
+    salvarCredenciais(integracao: string, campos: Record<string, string>): Promise<unknown> {
+      const limpos: Record<string, string> = {};
+      for (const [k, v] of Object.entries(campos ?? {})) limpos[String(k)] = String(v);
+      return ipcRenderer.invoke("oracle:backend:credenciais:salvar", String(integracao), limpos);
+    },
   }),
 
   /** Preferências do app desktop (bandeja, iniciar com o Windows, notificações...). */

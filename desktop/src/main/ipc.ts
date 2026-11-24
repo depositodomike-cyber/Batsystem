@@ -12,6 +12,7 @@ import { aplicarInicioComWindows, notificar } from "./recursosDesktop";
 import { estadoAgente, iniciarAgente } from "./servicos/agente";
 import { estadoBackend } from "./servicos/backend";
 import { importarAmbienteDev } from "./servicos/importacao";
+import { integracoesConfiguradas, salvarCredenciaisIntegracao } from "./servicos/credenciaisIntegracao";
 import { obterToken, salvarToken } from "./sessao";
 
 /**
@@ -28,6 +29,8 @@ export const CANAIS = {
   abrirExterno: "oracle:abrir-externo",
   backendEstado: "oracle:backend:estado",
   backendImportarDev: "oracle:backend:importar-dev",
+  backendCredenciaisEstado: "oracle:backend:credenciais:estado",
+  backendCredenciaisSalvar: "oracle:backend:credenciais:salvar",
   preferenciasObter: "oracle:preferencias:obter",
   preferenciasSalvar: "oracle:preferencias:salvar",
   agenteEstado: "oracle:agente:estado",
@@ -90,14 +93,37 @@ export function registrarIpc(): void {
 
   onInvoke(CANAIS.backendEstado, () => estadoBackend());
 
-  let importando = false;
+  // Importação e gravação de credenciais regravam o backend.bin e reiniciam a
+  // API: UMA trava para as duas, para nenhuma reverter o que a outra gravou.
+  let operacaoBackend: "importacao" | "credenciais" | null = null;
+  const ocupado = () => ({
+    ok: false,
+    mensagem:
+      operacaoBackend === "importacao"
+        ? "Já há uma importação em andamento."
+        : "O servidor do Oracle está ocupado. Tente de novo em instantes.",
+  });
+
   onInvoke(CANAIS.backendImportarDev, async () => {
-    if (importando) return { ok: false, mensagem: "Já há uma importação em andamento." };
-    importando = true;
+    if (operacaoBackend) return ocupado();
+    operacaoBackend = "importacao";
     try {
       return await importarAmbienteDev(janelaPrincipal());
     } finally {
-      importando = false;
+      operacaoBackend = null;
+    }
+  });
+
+  // Credenciais do app de uma integração (ex.: Spotify) sem trocar o banco.
+  // A interface só fica sabendo se há credencial (sim/não), nunca o valor.
+  onInvoke(CANAIS.backendCredenciaisEstado, () => integracoesConfiguradas());
+  onInvoke(CANAIS.backendCredenciaisSalvar, async (_e, integracao, campos) => {
+    if (operacaoBackend) return ocupado();
+    operacaoBackend = "credenciais";
+    try {
+      return await salvarCredenciaisIntegracao(janelaPrincipal(), integracao, campos);
+    } finally {
+      operacaoBackend = null;
     }
   });
 

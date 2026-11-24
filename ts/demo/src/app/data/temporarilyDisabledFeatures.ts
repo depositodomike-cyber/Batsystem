@@ -360,6 +360,8 @@ export const CONECTORES_HABILITADOS: string[] = [
   "google-drive",
   "slack",
   "telegram",
+  // Pessoal: trilha do bom dia e comandos de música do assistente.
+  "spotify",
 ];
 
 /** True quando o conector está visível mas indisponível para conectar. */

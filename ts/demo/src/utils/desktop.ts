@@ -74,6 +74,16 @@ export type OracleDesktop = {
   readonly backend: {
     estado(): Promise<EstadoBackendDesktop | null>;
     importarAmbienteDev(): Promise<{ ok: boolean; mensagem: string } | null>;
+    /**
+     * Quais integrações têm credenciais do app gravadas (só sim/não). Ausente
+     * em versões antigas do app desktop.
+     */
+    credenciaisConfiguradas?(): Promise<Record<string, boolean> | null>;
+    /** Grava client id/secret (diálogo nativo de confirmação; não troca o banco). */
+    salvarCredenciais?(
+      integracao: string,
+      campos: Record<string, string>,
+    ): Promise<{ ok: boolean; mensagem: string } | null>;
   };
 };
 

@@ -58,12 +58,28 @@ export function TrilhaBomDiaSection() {
   const [buscando, setBuscando] = useState(false);
   const [testando, setTestando] = useState(false);
   const testeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * Oracle Desktop com API embutida: há Client ID/Secret do Spotify gravados
+   * no app? `null` = não se aplica (navegador, ou app desktop antigo).
+   */
+  const [credenciaisDesktop, setCredenciaisDesktop] = useState<boolean | null>(null);
 
   useEffect(() => {
     let vivo = true;
-    Promise.all([fetchConectoresApi().catch(() => []), lerTrilhaBomDiaApi().catch(() => null)])
-      .then(([conectores, t]) => {
+    const ponte = ponteDesktop();
+    const credenciais = ponte?.backend.credenciaisConfiguradas
+      ? Promise.all([ponte.backend.estado(), ponte.backend.credenciaisConfiguradas()])
+          .then(([estado, c]) => (estado?.modo === "embutido" && c ? Boolean(c.spotify) : null))
+          .catch(() => null)
+      : Promise.resolve(null);
+    Promise.all([
+      fetchConectoresApi().catch(() => []),
+      lerTrilhaBomDiaApi().catch(() => null),
+      credenciais,
+    ])
+      .then(([conectores, t, cred]) => {
         if (!vivo) return;
+        setCredenciaisDesktop(cred);
         const s = conectores.find((c) => c.id === "spotify");
         setConectado(Boolean(s?.connected && s.hasCredentials));
         setConta(s?.workspace ?? null);
@@ -159,6 +175,8 @@ export function TrilhaBomDiaSection() {
         <div className="flex justify-center py-6">
           <Spinner className="size-6" />
         </div>
+      ) : !conectado && credenciaisDesktop === false ? (
+        <CredenciaisSpotifyDesktop onSalvo={() => setCredenciaisDesktop(true)} />
       ) : !conectado ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="dark:text-dark-300 text-sm text-gray-600">
@@ -169,9 +187,19 @@ export function TrilhaBomDiaSection() {
             <Button color="primary" onClick={conectar}>
               Conectar Spotify
             </Button>
-            <Link to={`/${product.code}/conectores`} className="self-center text-xs text-gray-500 underline">
-              Ver em Conectores
-            </Link>
+            {credenciaisDesktop ? (
+              <button
+                type="button"
+                onClick={() => setCredenciaisDesktop(false)}
+                className="self-center text-xs text-gray-500 underline"
+              >
+                Trocar credenciais do app
+              </button>
+            ) : (
+              <Link to={`/${product.code}/conectores`} className="self-center text-xs text-gray-500 underline">
+                Ver em Conectores
+              </Link>
+            )}
           </div>
         </div>
       ) : (
@@ -294,5 +322,101 @@ export function TrilhaBomDiaSection() {
         </div>
       )}
     </SectionCard>
+  );
+}
+
+// ----------------------------------------------------------------------
+// Oracle Desktop: credenciais do app Spotify gravadas SÓ no computador
+// (backend.bin, cifrado pelo Windows), sem importar o ambiente de dev nem
+// trocar o banco. O app pede confirmação num diálogo nativo e reinicia o
+// servidor do Oracle; os valores nunca voltam para a interface.
+
+const REDIRECT_SPOTIFY = "http://127.0.0.1:3001/conectores/musica/spotify/callback";
+
+function CredenciaisSpotifyDesktop({ onSalvo }: { onSalvo: () => void }) {
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [salvando, setSalvando] = useState(false);
+
+  const salvar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ponte = ponteDesktop();
+    if (!ponte?.backend.salvarCredenciais) {
+      toast.error("Atualize o Oracle Desktop para configurar o Spotify.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const r = await ponte.backend.salvarCredenciais("spotify", {
+        clientId: clientId.trim(),
+        clientSecret: clientSecret.trim(),
+      });
+      if (r?.ok) {
+        setClientSecret("");
+        toast.success(r.mensagem);
+        onSalvo();
+      } else if (r && r.mensagem !== "Cancelado.") {
+        toast.error(r.mensagem);
+      }
+    } catch {
+      toast.error("Não foi possível guardar as credenciais neste computador.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void salvar(e)} className="space-y-4">
+      <div className="dark:text-dark-200 space-y-1.5 text-sm text-gray-600">
+        <p className="dark:text-dark-100 font-medium text-gray-800">Primeiro, crie o app do Oracle no Spotify (uma vez só):</p>
+        <ol className="list-decimal space-y-1 pl-5">
+          <li>
+            Abra{" "}
+            <button
+              type="button"
+              className="text-primary-600 underline"
+              onClick={() => void ponteDesktop()?.abrirExterno("https://developer.spotify.com/dashboard")}
+            >
+              developer.spotify.com/dashboard
+            </button>{" "}
+            e crie um app marcando a <b>Web API</b>.
+          </li>
+          <li>
+            Em <b>Redirect URIs</b>, cadastre:{" "}
+            <code className="dark:bg-dark-600 rounded bg-gray-100 px-1 py-0.5 text-xs select-all">{REDIRECT_SPOTIFY}</code>
+          </li>
+          <li>
+            Em <b>User Management</b>, adicione o e-mail da sua conta Spotify (Premium).
+          </li>
+          <li>Copie o Client ID e o Client Secret para os campos abaixo.</li>
+        </ol>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          label="Client ID"
+          value={clientId}
+          onChange={(e) => setClientId(e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <Input
+          label="Client Secret"
+          type="password"
+          value={clientSecret}
+          onChange={(e) => setClientSecret(e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </div>
+      <p className="dark:text-dark-300 text-xs text-gray-500">
+        Ficam guardados só neste computador, cifrados pelo Windows. O servidor do Oracle reinicia por alguns
+        segundos; o banco e os seus dados não mudam.
+      </p>
+      <div className="flex justify-end">
+        <Button type="submit" color="primary" disabled={salvando || !clientId.trim() || !clientSecret.trim()}>
+          {salvando ? "Salvando…" : "Salvar credenciais"}
+        </Button>
+      </div>
+    </form>
   );
 }

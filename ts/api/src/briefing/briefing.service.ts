@@ -659,7 +659,7 @@ export class BriefingService {
         .map((s) => {
           if (s.secao !== 'encerramento') return s;
           // Só as frases que não são pergunta.
-          const frases = s.texto.match(/[^.!?]+[.!?]*/g) ?? [];
+          const frases: string[] = s.texto.match(/[^.!?]+[.!?]*/g) ?? [];
           const texto = frases
             .filter((f) => !f.trim().endsWith('?'))
             .join('')

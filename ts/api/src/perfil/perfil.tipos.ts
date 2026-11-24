@@ -19,6 +19,7 @@ export const CATEGORIAS_PERFIL = [
   'objetivos',
   'estiloVida',
   'noticias',
+  'trilhaBomDia',
 ] as const;
 export type CategoriaPerfil = (typeof CATEGORIAS_PERFIL)[number];
 
@@ -90,6 +91,19 @@ export interface PerfilDados {
   estiloVida?: { itens: EstiloVidaItem[] };
   /** Assuntos das "notícias do mundo" do Resumo Matinal (ids em briefing/assuntos-noticias.ts). */
   noticias?: { assuntos: string[]; cidade: string };
+  /**
+   * Música do Spotify que toca junto com o "bom dia" do Resumo Matinal.
+   * Tudo texto (o esquema só conhece texto/lista): `volumeFala` é "0".."100"
+   * e `ativa` é "sim" ou "".
+   */
+  trilhaBomDia?: {
+    uri: string;
+    nome: string;
+    artista: string;
+    capa: string;
+    volumeFala: string;
+    ativa: string;
+  };
 }
 
 // --------------------------------------------------------------- esquemas
@@ -182,6 +196,14 @@ const ESQUEMAS: Record<CategoriaPerfil, Record<string, Campo>> = {
   noticias: {
     assuntos: LISTA(20, 30),
     cidade: TXT(120),
+  },
+  trilhaBomDia: {
+    uri: TXT(120),
+    nome: TXT(200),
+    artista: TXT(200),
+    capa: TXT(500),
+    volumeFala: TXT(3),
+    ativa: TXT(3),
   },
 };
 

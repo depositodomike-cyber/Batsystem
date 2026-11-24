@@ -87,6 +87,21 @@ export interface PerfilDados {
   estiloVida?: { itens: EstiloVidaItem[] };
   /** Assuntos das "notícias do mundo" do Resumo Matinal (ids em ASSUNTOS_NOTICIAS, services/api/briefing.ts). */
   noticias?: PerfilNoticias;
+  /** Música do Spotify que toca junto com o "bom dia" do Resumo Matinal. */
+  trilhaBomDia?: PerfilTrilhaBomDia;
+}
+
+/**
+ * Tudo texto, como no servidor: `volumeFala` é "0".."100" e `ativa` é "sim"
+ * ou "". Use `lerTrilha`/`gravarTrilha` (services/api/spotify.ts).
+ */
+export interface PerfilTrilhaBomDia {
+  uri: string;
+  nome: string;
+  artista: string;
+  capa: string;
+  volumeFala: string;
+  ativa: string;
 }
 export type CategoriaPerfil = keyof PerfilDados;
 

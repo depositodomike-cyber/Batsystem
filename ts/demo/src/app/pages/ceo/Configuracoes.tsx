@@ -44,6 +44,7 @@ import { AparenciaSection } from "./AparenciaSection";
 import { AmbienteLocalSection } from "./AmbienteLocalSection";
 import { OracleDesktopSection } from "./oracle-desktop/OracleDesktopSection";
 import { SectionCard, ToggleRow } from "./configuracoes-ui";
+import { TrilhaBomDiaSection } from "./TrilhaBomDiaSection";
 import { RegrasSection } from "./Memoria";
 import { PainelAdministracao } from "./Administracao";
 import { NavegacaoSecoes } from "./NavegacaoSecoes";
@@ -234,7 +235,12 @@ export default function Configuracoes() {
           {/* Painel da seção ativa */}
           <div className="min-w-0 flex-1">
             {active === "aparencia" && <AparenciaSection />}
-            {active === "voz" && <VozSection />}
+            {active === "voz" && (
+              <div className="space-y-6">
+                <VozSection />
+                <TrilhaBomDiaSection />
+              </div>
+            )}
             {active === "ia" && <IaSection />}
             {active === "regras" && <RegrasSection />}
             {active === "ambiente-local" && <AmbienteLocalSection />}

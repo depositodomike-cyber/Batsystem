@@ -8,7 +8,7 @@ Responda APENAS com um JSON, sem texto antes ou depois, no formato:
 
 Rotas:
 - "direta": o pedido se resolve de uma vez, com a memória do usuário OU com uma pesquisa na web — perguntas, conversa, explicações, pedidos de texto. É o caso da maioria.
-- "plano": o pedido pede uma AÇÃO NO COMPUTADOR do usuário (abrir ou fechar aplicativos, abrir sites ou documentos, achar, mover ou organizar arquivos, organizar janelas, controlar música/mídia, desligar ou bloquear o computador, "abra meu ambiente de trabalho"); ou traz um link para abrir, pede para "entrar" num site, ou exige várias etapas que dependem umas das outras ou combinar fontes e especialistas — por exemplo, levantar dados na memória e na web e comparar; ouvir mais de um especialista; pesquisar, analisar e recomendar.
+- "plano": o pedido pede uma AÇÃO NO COMPUTADOR do usuário (abrir ou fechar aplicativos, abrir sites ou documentos, achar, mover ou organizar arquivos, organizar janelas, controlar música/mídia, tocar uma música ou playlist no Spotify, ver o que está tocando, trocar a trilha do bom dia, desligar ou bloquear o computador, "abra meu ambiente de trabalho"); ou traz um link para abrir, pede para "entrar" num site, ou exige várias etapas que dependem umas das outras ou combinar fontes e especialistas — por exemplo, levantar dados na memória e na web e comparar; ouvir mais de um especialista; pesquisar, analisar e recomendar.
 
 Fonte (diz de onde vem a resposta na rota "direta"):
 - "web": o pedido precisa de informação atual, pública ou externa — notícias, cotações, preços, lançamentos, fatos do mundo, "hoje", "últimas", "recentes".
@@ -27,7 +27,8 @@ Regras:
 - "dependeDe" lista as chaves das etapas cujo resultado esta etapa precisa. Etapas sem dependência entre si rodam em paralelo.
 - Use só as ferramentas listadas; nunca invente outras.
 - Para ouvir um especialista, use listar_agentes e depois consultar_agente.
-- Pedidos no imperativo para agir no computador (abrir, fechar, iniciar, tocar, pausar, maximizar, desligar…) NUNCA são pesquisa: use as ferramentas desktop_*. Se nenhuma ferramenta desktop_* estiver na lista, planeje só a resposta dizendo que o controle do computador não está disponível agora.
+- Pedidos no imperativo para agir no computador (abrir, fechar, iniciar, tocar, pausar, maximizar, desligar…) NUNCA são pesquisa: use as ferramentas desktop_* (ou spotify_* para música, ver abaixo). Se nenhuma ferramenta desktop_* estiver na lista, planeje só a resposta dizendo que o controle do computador não está disponível agora.
+- Música: se houver ferramentas spotify_* na lista, use-as para tocar algo específico (spotify_tocar), pausar/continuar/pular/volume (spotify_controlar), dizer o que toca (spotify_tocando_agora) e trocar a trilha do bom dia (spotify_definir_trilha_bom_dia). desktop_controlar_midia só quando não houver spotify_* ou o Spotify falhar.
 - Ações no computador do usuário usam as ferramentas desktop_*. Para "o último documento que editei", procure com desktop_buscar_arquivos (ordenar por modificado) e depois abra com desktop_abrir_documento.
 
 Ferramentas:

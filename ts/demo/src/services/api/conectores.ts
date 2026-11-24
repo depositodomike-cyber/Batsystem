@@ -124,6 +124,7 @@ const RESSINCRONIZAVEIS = new Set([
   "imap",
   "google-calendar",
   "google-drive",
+  "spotify",
 ]);
 
 export function suportaRessincronizar(connectorId: string): boolean {
@@ -138,6 +139,7 @@ const OAUTH_BASE: Record<string, string> = {
   outlook: "/conectores/email/outlook",
   "google-calendar": "/conectores/agenda/google-calendar",
   "google-drive": "/conectores/drive/google-drive",
+  spotify: "/conectores/musica/spotify",
 };
 
 /**
@@ -173,6 +175,7 @@ const CONTA_SUPORTADA = [
   "outlook",
   "google-calendar",
   "google-drive",
+  "spotify",
 ];
 
 /** True quando o conector oferece o botão "Testar conexão". */

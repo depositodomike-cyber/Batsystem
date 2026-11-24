@@ -11,6 +11,8 @@ import { AgendaController } from './agenda.controller';
 import { AgendaApiService } from './agenda-api.service';
 import { DriveController } from './drive.controller';
 import { DriveApiService } from './drive-api.service';
+import { SpotifyController } from './spotify.controller';
+import { SpotifyApiService } from './spotify-api.service';
 import { OauthProviderService } from './oauth-provider.service';
 import { OauthStateService } from './oauth-state.service';
 import { ImapMailService } from './imap-mail.service';
@@ -26,6 +28,7 @@ import { AcessoConectores } from './acesso-conectores';
     EmailController,
     AgendaController,
     DriveController,
+    SpotifyController,
   ],
   providers: [
     AcoesConectoresService,
@@ -37,6 +40,7 @@ import { AcessoConectores } from './acesso-conectores';
     ImapMailService,
     AgendaApiService,
     DriveApiService,
+    SpotifyApiService,
     OauthStateService,
     CryptoService,
     AcessoConectores,
@@ -50,6 +54,7 @@ import { AcessoConectores } from './acesso-conectores';
     ImapMailService,
     AgendaApiService,
     DriveApiService,
+    SpotifyApiService,
   ],
 })
 export class ConectoresModule {}

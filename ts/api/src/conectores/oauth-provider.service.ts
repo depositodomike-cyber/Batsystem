@@ -32,7 +32,7 @@ export interface ResultadoSincronizacaoOauth {
 }
 
 /** Família do conector — cada controller só aceita os provedores da sua. */
-export type ProviderKind = 'email' | 'agenda' | 'drive';
+export type ProviderKind = 'email' | 'agenda' | 'drive' | 'musica';
 
 /**
  * Provedor OAuth suportado. O `id` é o mesmo do catálogo de conectores,
@@ -63,6 +63,11 @@ interface OauthProvider {
   pkce?: boolean;
   /** Google: tokens revogáveis em oauth2.googleapis.com/revoke. */
   google?: boolean;
+  /**
+   * Credenciais do cliente no cabeçalho `Authorization: Basic` (e não no
+   * corpo) ao pedir tokens — é o que o Spotify documenta.
+   */
+  basicAuth?: boolean;
   /** Lê a conta autorizada (id + e-mail) com o access token recém-obtido. */
   fetchAccount: (accessToken: string) => Promise<{ id: string; email: string }>;
 }
@@ -203,6 +208,29 @@ const PROVIDERS: OauthProvider[] = [
     pkce: true,
     google: true,
     fetchAccount: fetchGoogleAccount,
+  },
+  {
+    id: 'spotify',
+    label: 'Spotify',
+    kind: 'musica',
+    envPrefix: 'SPOTIFY',
+    redirectEnv: 'SPOTIFY_REDIRECT_URL',
+    authorizeUrl: () => 'https://accounts.spotify.com/authorize',
+    tokenUrl: () => 'https://accounts.spotify.com/api/token',
+    // Só o player: ver aparelhos/volume e dar play/ajustar volume (trilha do
+    // bom dia do resumo matinal). Tocar pela API exige conta Premium.
+    scopes: ['user-read-playback-state', 'user-modify-playback-state'].join(' '),
+    extraAuthorizeParams: { response_type: 'code' },
+    // O Spotify não aceita `localhost` como redirect: use 127.0.0.1.
+    defaultRedirectUrl: 'http://127.0.0.1:3001/conectores/musica/spotify/callback',
+    basicAuth: true,
+    fetchAccount: async (accessToken) => {
+      const res = await fetch('https://api.spotify.com/v1/me', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const data = (await res.json()) as { id?: string; display_name?: string | null };
+      return { id: data.id ?? '', email: data.display_name || data.id || '' };
+    },
   },
 ];
 
@@ -659,16 +687,23 @@ export class OauthProviderService {
     provider: OauthProvider,
     params: Record<string, string>,
   ): Promise<TokenResponse> {
-    const body = new URLSearchParams({
-      ...params,
-      client_id: this.clientId(provider),
-      client_secret:
-        this.config.get<string>(`${provider.envPrefix}_CLIENT_SECRET`) ?? '',
-    });
+    const clientId = this.clientId(provider);
+    const clientSecret =
+      this.config.get<string>(`${provider.envPrefix}_CLIENT_SECRET`) ?? '';
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    };
+    const body = new URLSearchParams(params);
+    if (provider.basicAuth) {
+      headers.Authorization = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
+    } else {
+      body.set('client_id', clientId);
+      body.set('client_secret', clientSecret);
+    }
     try {
       const res = await fetch(provider.tokenUrl(this.config), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers,
         body,
       });
       const data = (await res.json()) as TokenResponse;

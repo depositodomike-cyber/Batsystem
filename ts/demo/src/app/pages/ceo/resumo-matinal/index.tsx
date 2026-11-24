@@ -60,6 +60,8 @@ import {
   type PedidoBriefing,
 } from "./sessao";
 import { useBriefingVoz } from "./useBriefingVoz";
+import { useTrilhaSpotify } from "./useTrilhaSpotify";
+import type { SegmentoRoteiro } from "@/services/api/briefing";
 import { AssuntosNoticias } from "./AssuntosNoticias";
 import { Acao, Documentos, Item, LinkExterno, Meta, Secao, SeloNivel } from "./Secoes";
 
@@ -138,6 +140,20 @@ export default function ResumoMatinal() {
     vozRef.current = voz;
   });
 
+  // Trilha do bom dia (Spotify): começa junto com o roteiro, do início; sobe o
+  // volume quando o Oracle termina ou o usuário para.
+  const { iniciar: iniciarTrilha, finalizar: finalizarTrilha } = useTrilhaSpotify();
+  const ouvirDoInicio = useCallback(
+    (segs: SegmentoRoteiro[]) => {
+      vozRef.current.tocar(0, segs);
+      if (vozRef.current.suportada && segs.length) iniciarTrilha();
+    },
+    [iniciarTrilha],
+  );
+  useEffect(() => {
+    if (voz.estado === "concluido" || voz.estado === "aguardando") finalizarTrilha();
+  }, [voz.estado, finalizarTrilha]);
+
   // Relógio.
   useEffect(() => {
     const t = setInterval(() => setAgora(new Date()), 30_000);
@@ -171,7 +187,7 @@ export default function ResumoMatinal() {
           setFase("pronto");
           setNovidades(false);
           iniciarSessao(b);
-          if (opts.ouvir) vozRef.current.tocar(0, b.roteiro);
+          if (opts.ouvir) ouvirDoInicio(b.roteiro);
           if (!novo) {
             verificarBriefingApi(janela)
               .then((r) => setNovidades(r.novidades))
@@ -183,7 +199,7 @@ export default function ResumoMatinal() {
           setFase("erro");
         });
     },
-    [product.code, projectsByProduct],
+    [product.code, projectsByProduct, ouvirDoInicio],
   );
 
   // Primeira abertura (e "?ouvir=1" vindo do "Oracle, bom dia").
@@ -209,7 +225,7 @@ export default function ResumoMatinal() {
         return;
       }
       if (briefing && pedido.periodo === periodo) {
-        if (pedido.ouvir) vozRef.current.tocar(0, briefing.roteiro);
+        if (pedido.ouvir) ouvirDoInicio(briefing.roteiro);
       } else {
         vozRef.current.parar();
         void abrir(pedido.periodo, { ouvir: pedido.ouvir });
@@ -217,7 +233,7 @@ export default function ResumoMatinal() {
     };
     window.addEventListener(EVENTO_BRIEFING, h);
     return () => window.removeEventListener(EVENTO_BRIEFING, h);
-  }, [abrir, briefing, periodo]);
+  }, [abrir, briefing, periodo, ouvirDoInicio]);
 
   // Resposta a uma pergunta terminou: oferece continuar o briefing.
   useEffect(() => {
@@ -248,7 +264,7 @@ export default function ResumoMatinal() {
       }
       if (intencao?.tipo === "briefing") {
         if (intencao.periodo !== periodo) void abrir(intencao.periodo, { ouvir: porVoz });
-        else if (briefing) voz.tocar(0, briefing.roteiro);
+        else if (briefing) ouvirDoInicio(briefing.roteiro);
         return;
       }
       if (voz.estado === "falando") voz.pausar();
@@ -267,7 +283,7 @@ export default function ResumoMatinal() {
         setRespostaPronta(true);
       }
     },
-    [abrir, briefing, idioma, perguntar, periodo, voz],
+    [abrir, briefing, idioma, ouvirDoInicio, perguntar, periodo, voz],
   );
 
   const enviarPergunta = () => {

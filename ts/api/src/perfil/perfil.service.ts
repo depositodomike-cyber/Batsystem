@@ -27,6 +27,8 @@ export const ARQUIVOS_PERFIL: Record<
   estiloVida: { arquivo: 'lifestyle-and-preferences', titulo: 'Perfil Pessoal — Estilo de vida e preferências' },
   // Só preferência do Resumo Matinal; não gera fato nem nota no Repositório.
   noticias: { arquivo: 'news-preferences', titulo: 'Perfil Pessoal — Assuntos de notícias' },
+  // Idem: só a trilha do Spotify do bom dia; não gera fato nem nota.
+  trilhaBomDia: { arquivo: 'morning-soundtrack', titulo: 'Perfil Pessoal — Trilha do bom dia' },
 };
 
 /** Teto do bloco de preferências que entra em TODA chamada de IA. */

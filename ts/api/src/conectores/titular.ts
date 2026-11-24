@@ -15,6 +15,8 @@ export const CONECTORES_PESSOAIS: ReadonlySet<string> = new Set([
   'imap',
   // Bot do Telegram: o vínculo é da conta da pessoa (notas vão ao Repositório dela).
   'telegram',
+  // Spotify: o player é da pessoa (trilha do bom dia do resumo matinal).
+  'spotify',
 ]);
 
 export function ehPessoal(connectorId: string): boolean {

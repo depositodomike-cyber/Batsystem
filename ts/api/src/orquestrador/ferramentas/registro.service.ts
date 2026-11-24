@@ -10,6 +10,7 @@ import { FerramentasConectores } from './conectores';
 import { FerramentasWeb } from './web';
 import { FerramentasDesktop } from './desktop';
 import { FerramentasAcoes } from './acoes';
+import { FerramentasSpotify } from './spotify';
 import {
   ErroFerramenta,
   type AvaliacaoDinamica,
@@ -65,6 +66,8 @@ export class RegistroFerramentasService {
     desktop?: FerramentasDesktop,
     /** Opcional pelo mesmo motivo: ações do chat (e-mail, agenda, regras). */
     acoes?: FerramentasAcoes,
+    /** Opcional pelo mesmo motivo: Spotify (tocar, controlar, trilha do bom dia). */
+    spotify?: FerramentasSpotify,
   ) {
     // A categoria vem da própria ferramenta ou, se ela não declara, do arquivo
     // que a fornece — o catálogo continua sendo um só (este registro).
@@ -76,6 +79,7 @@ export class RegistroFerramentasService {
       [escrita.todas(), 'memoria'],
       [desktop?.todas() ?? [], 'desktop'],
       [acoes?.todas() ?? [], 'acoes'],
+      [spotify?.todas() ?? [], 'musica'],
     ];
     for (const [lista, categoria] of fontes) {
       for (const f of lista) this.registrar(f, categoria);

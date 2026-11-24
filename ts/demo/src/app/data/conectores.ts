@@ -146,6 +146,7 @@ const connectorCatalog: Connector[] = [
   // Conteúdo
   { id: "video", rank: 50, name: "Vimeo / YouTube", category: "conteudo", objective: "Conteúdo", permissions: ["Publicar vídeos", "Incorporar treinamentos"], brand: "#ff0000", initials: "▶", isNew: true },
   { id: "youtube", rank: 59, name: "YouTube", category: "conteudo", objective: "Vídeos e treinamentos", permissions: ["Publicar vídeos", "Ler estatísticas do canal", "Gerenciar playlists"], brand: "#ff0000", initials: "YT", isNew: true },
+  { id: "spotify", rank: 61, name: "Spotify", category: "conteudo", objective: "Trilha do bom dia no resumo matinal", permissions: ["Ver o aparelho e o volume do player", "Tocar a música escolhida e ajustar o volume (exige Premium)"], brand: "#1db954", initials: "SP", oauth: true, isNew: true },
 ];
 
 // ----------------------------------------------------------------------
@@ -169,6 +170,8 @@ export const VISIBLE_CONNECTOR_IDS: string[] = [
   "zapier",
   // Bot privado: conecta pelo código de vínculo (TelegramSection).
   "telegram",
+  // Pessoal (OAuth): trilha do bom dia do resumo matinal.
+  "spotify",
 ];
 
 /** Conectores exibidos no produto, na ordem do catálogo. */

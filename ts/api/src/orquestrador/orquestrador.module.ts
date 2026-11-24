@@ -10,6 +10,7 @@ import { FerramentasConectores } from './ferramentas/conectores';
 import { FerramentasWeb } from './ferramentas/web';
 import { FerramentasDesktop } from './ferramentas/desktop';
 import { FerramentasAcoes } from './ferramentas/acoes';
+import { FerramentasSpotify } from './ferramentas/spotify';
 import { MemoriasModule } from '@/memorias/memorias.module';
 import { DesktopModule } from '@/desktop/desktop.module';
 import { ConectoresModule } from '@/conectores/conectores.module';
@@ -49,6 +50,7 @@ import { OrquestradorController } from './orquestrador.controller';
     FerramentasWeb,
     FerramentasDesktop,
     FerramentasAcoes,
+    FerramentasSpotify,
     RegistroFerramentasService,
     CacheResultadosService,
     PoliticaExecucaoService,

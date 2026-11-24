@@ -126,6 +126,7 @@ export const connectors: Connector[] = [
 
   // Conteúdo
   { id: 'video', rank: 50, name: 'Vimeo / YouTube', category: 'conteudo', objective: 'Conteúdo', permissions: ['Publicar vídeos', 'Incorporar treinamentos'] },
+  { id: 'spotify', rank: 61, name: 'Spotify', category: 'conteudo', objective: 'Trilha do bom dia no resumo matinal', permissions: ['Ver o aparelho e o volume do player', 'Tocar a música escolhida e ajustar o volume'] },
   { id: 'youtube', rank: 59, name: 'YouTube', category: 'conteudo', objective: 'Vídeos e treinamentos', permissions: ['Publicar vídeos', 'Ler estatísticas do canal', 'Gerenciar playlists'] },
 ];
 

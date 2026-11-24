@@ -264,8 +264,8 @@ describe("importação do ambiente de desenvolvimento", () => {
   });
   it("allowlist de variáveis (GD-08)", () => {
     assert.deepEqual(
-      filtrarVariaveis({ JWT_SECRET: "j", GOOGLE_CLIENT_ID: "g", NODE_OPTIONS: "--require x", ELECTRON_RUN_AS_NODE: "1", DATABASE_URL: "d", PORT: "1" }),
-      { JWT_SECRET: "j", GOOGLE_CLIENT_ID: "g" },
+      filtrarVariaveis({ JWT_SECRET: "j", GOOGLE_CLIENT_ID: "g", SPOTIFY_CLIENT_ID: "s", NODE_OPTIONS: "--require x", ELECTRON_RUN_AS_NODE: "1", DATABASE_URL: "d", PORT: "1" }),
+      { JWT_SECRET: "j", GOOGLE_CLIENT_ID: "g", SPOTIFY_CLIENT_ID: "s" },
     );
   });
   it("dump: SET fora da lista exata e dessincronia de strings são recusados (GD-17)", () => {

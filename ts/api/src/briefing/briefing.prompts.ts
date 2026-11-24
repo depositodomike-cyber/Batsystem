@@ -8,6 +8,18 @@ import type { Periodo } from './briefing.tipos';
  */
 export function systemBriefing(periodo: Periodo, idioma: 'pt' | 'en'): string {
   const lingua = idioma === 'en' ? 'inglês' : 'português do Brasil';
+  // Bom dia: a voz lê o briefing inteiro, sem pergunta no fim. Resumo
+  // noturno: leitura mais curta, terminando com a oferta de aprofundar.
+  const roteiroAlcance =
+    periodo === 'noite'
+      ? `4. "comunicacoes" e/ou "projetos": primeiro o que precisa de você (inclusive preparação para amanhã), depois o que já se resolveu. Se nada precisar da pessoa, diga uma frase calma e calorosa como "Nada precisa de você esta noite. Aproveite a noite."
+5. "noticias" e "insights", se houver, bem curtos. (As manchetes das notícias são lidas à parte; no segmento de notícias, no máximo uma frase de contexto.)
+6. "encerramento": pergunte se a pessoa quer aprofundar algum assunto.
+Total do roteiro: até ~180 palavras.`
+      : `4. "comunicacoes" e "projetos": leia TUDO o que você selecionou nessas seções, item por item — primeiro o que precisa de você (inclusive preparação para amanhã), depois o restante e o que já se resolveu. Se nada precisar da pessoa, diga uma frase calma e calorosa como "Nada precisa de você esta manhã. Aproveite o dia."
+5. "noticias": no máximo uma frase de contexto (as manchetes são lidas à parte, uma a uma). "insights": leia cada insight.
+6. "encerramento": uma despedida curta e calorosa, SEM pergunta (ex.: "Tenha um bom dia."). Nunca pergunte se a pessoa quer aprofundar.
+É a leitura completa do bom dia: cubra tudo o que aparece na tela, sem limite rígido de palavras, mas sem encher.`;
   const momento =
     periodo === 'noite'
       ? `É o RESUMO NOTURNO ("como foi meu dia"): fale do que aconteceu hoje, do que continua pendente, das novidades recebidas e do que preparar para amanhã. Compromissos que já passaram aconteceram NO HORÁRIO, mas não há confirmação de presença: nunca afirme que a pessoa foi ou concluiu algo. Tarefa só está concluída se o status disser.`
@@ -50,11 +62,8 @@ O ROTEIRO FALADO
 O "roteiro" é o texto que será FALADO em voz alta: conversacional, frases curtas, como um assistente pessoal apresentando o dia — não uma leitura de cards. Sem markdown, sem listas, sem URLs, sem ids no texto. Horários naturais ("às nove da manhã" ou "às 9h"). Segmentos sem conteúdo ficam de fora. Ordem:
 1. "abertura": cumprimento pelo nome e a manchete do dia.
 2. "clima": uma frase, se houver clima.
-3. "agenda": o dia em três momentos — manhã, tarde, noite (ou os três trechos que a agenda de fato desenha) — com uma observação específica por momento, tirada da agenda ("duas reuniões seguidas até o almoço", "a tarde fica livre depois das 15h"). Num dia calmo, a frase pode ser curta. Nunca repita aqui um item que vai aparecer em "precisa de você".
-4. "comunicacoes" e/ou "projetos": primeiro o que precisa de você (inclusive preparação para amanhã), depois o que já se resolveu. Se nada precisar da pessoa, diga uma frase calma e calorosa como "Nada precisa de você esta manhã. Aproveite o dia." (à noite: "Aproveite a noite.").
-5. "noticias" e "insights", se houver, bem curtos.
-6. "encerramento": pergunte se a pessoa quer aprofundar algum assunto.
-Total do roteiro: até ~180 palavras.
+3. "agenda": o dia em três momentos — manhã, tarde, noite (ou os três trechos que a agenda de fato desenha) — com uma observação específica por momento, tirada da agenda ("duas reuniões seguidas até o almoço", "a tarde fica livre depois das 15h"), citando os compromissos pelo nome e horário. Num dia calmo, a frase pode ser curta. Nunca repita aqui um item que vai aparecer em "precisa de você".
+${roteiroAlcance}
 
 Responda SOMENTE com um JSON válido, sem texto antes ou depois, neste formato:
 {

@@ -22,6 +22,8 @@ import {
 } from './briefing.tipos';
 
 const MAX_TOKENS = 5000;
+/** 2: bom dia lido por inteiro, sem pergunta; manchetes das notícias lidas uma a uma. */
+const VERSAO_ROTEIRO = 2;
 const MAX_AMANHA = 6;
 const MAX_NOTICIAS = 6;
 const SECOES: SegmentoRoteiro['secao'][] = [
@@ -148,6 +150,8 @@ export class BriefingService {
     return createHash('sha1')
       .update(
         JSON.stringify({
+          // Sobe quando o formato do roteiro muda: o briefing guardado é refeito.
+          v: VERSAO_ROTEIRO,
           c: conectores.map((c) => `${c.connectorId}|${c.criadoEm.toISOString()}`).sort(),
           k: credenciais.map((c) => `${c.id}|${c.atualizadoEm.toISOString()}`).sort(),
           m: conexoes.map((c) => `${c.id}|${c.atualizadoEm.toISOString()}`).sort(),
@@ -572,7 +576,7 @@ export class BriefingService {
       );
       roteiro.push({ secao, refs: r, texto });
     }
-    dados.roteiro = roteiro.length ? roteiro : this.roteiroPadrao(dados);
+    dados.roteiro = this.ajustarRoteiro(dados, roteiro.length ? roteiro : this.roteiroPadrao(dados));
 
     const porNivel = <T extends { nivel: Nivel }>(xs: T[]) =>
       xs.sort((a, b) => ORDEM_NIVEL[a.nivel] - ORDEM_NIVEL[b.nivel]);
@@ -610,8 +614,61 @@ export class BriefingService {
       };
     });
     dados.sintese = this.manchetePadrao(dados);
-    dados.roteiro = this.roteiroPadrao(dados);
+    dados.roteiro = this.ajustarRoteiro(dados, this.roteiroPadrao(dados));
     return dados;
+  }
+
+  /**
+   * Regras da leitura em voz que não dependem da IA:
+   * - Notícias: a voz lê a manchete de cada notícia da tela, tirada da fonte
+   *   (o comentário da IA, se houver, vem depois).
+   * - Bom dia: termina sem pergunta (a leitura é completa, não um convite a
+   *   aprofundar). O resumo noturno mantém a pergunta final.
+   */
+  private ajustarRoteiro(d: BriefingDados, roteiro: SegmentoRoteiro[]): SegmentoRoteiro[] {
+    const en = d.idioma === 'en';
+    let out = [...roteiro];
+
+    if (d.noticias.length) {
+      const manchetes = d.noticias.map((n) => {
+        // O Google Notícias põe " - Fonte" no fim do título.
+        const sufixo = ` - ${n.fonte}`;
+        const titulo = n.titulo.endsWith(sufixo) ? n.titulo.slice(0, -sufixo.length) : n.titulo;
+        return titulo.trim().replace(/[.!?…]*$/, '.');
+      });
+      const comentario = out
+        .filter((s) => s.secao === 'noticias')
+        .map((s) => s.texto)
+        .join(' ')
+        .trim();
+      const abertura = en ? 'In the news.' : 'Nas notícias.';
+      const seg: SegmentoRoteiro = {
+        secao: 'noticias',
+        refs: d.noticias.map((n) => n.ref),
+        texto: [abertura, ...manchetes, comentario].filter(Boolean).join(' '),
+      };
+      const pos = out.findIndex((s) => s.secao === 'noticias' || s.secao === 'insights' || s.secao === 'encerramento');
+      out = out.filter((s) => s.secao !== 'noticias');
+      out.splice(pos < 0 ? out.length : Math.min(pos, out.length), 0, seg);
+    } else {
+      out = out.filter((s) => s.secao !== 'noticias');
+    }
+
+    if (d.periodo === 'manha') {
+      out = out
+        .map((s) => {
+          if (s.secao !== 'encerramento') return s;
+          // Só as frases que não são pergunta.
+          const frases = s.texto.match(/[^.!?]+[.!?]*/g) ?? [];
+          const texto = frases
+            .filter((f) => !f.trim().endsWith('?'))
+            .join('')
+            .trim();
+          return { ...s, texto };
+        })
+        .filter((s) => s.texto);
+    }
+    return out;
   }
 
   /** Manchete sem IA: nomeia o formato do dia (nunca julga). */
@@ -679,19 +736,18 @@ export class BriefingService {
           : `Você tem ${hoje.length} compromisso${hoje.length > 1 ? 's' : ''} pela frente hoje: ${lista}.`,
       });
     }
-    if (d.noticias.length) {
-      out.push({
-        secao: 'noticias',
-        refs: d.noticias.map((n) => n.ref),
-        texto: en
-          ? `There are ${d.noticias.length} news stories on the screen.`
-          : `Há ${d.noticias.length} notícias na tela.`,
-      });
-    }
+    // Notícias: as manchetes entram em ajustarRoteiro().
     out.push({
       secao: 'encerramento',
       refs: [],
-      texto: en ? 'Do you want me to go deeper into any of these?' : 'Quer que eu aprofunde algum desses assuntos?',
+      texto:
+        d.periodo === 'noite'
+          ? en
+            ? 'Do you want me to go deeper into any of these?'
+            : 'Quer que eu aprofunde algum desses assuntos?'
+          : en
+            ? 'Have a good day.'
+            : 'Tenha um bom dia.',
     });
     return out;
   }

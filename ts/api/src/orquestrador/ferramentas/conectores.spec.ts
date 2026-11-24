@@ -31,7 +31,7 @@ const email = (i: number, extra: Record<string, unknown> = {}) => ({
 
 function montar() {
   const emailSvc = { listInbox: jest.fn().mockResolvedValue([email(1), email(2, { naoLido: true })]) };
-  const agenda = { listUpcoming: jest.fn().mockResolvedValue([]) };
+  const agenda = { listarEventos: jest.fn().mockResolvedValue([]) };
   const drive = {
     listar: jest.fn().mockResolvedValue({ arquivos: [], proximaPagina: null }),
     conteudo: jest.fn(),
@@ -86,11 +86,11 @@ describe('ferramentas de conectores', () => {
     expect(r).toEqual({ ok: false, erro: 'O Gmail ainda não foi autorizado na sua conta. Abra Conectores…' });
   });
 
-  it('ler_agenda pede a janela de N dias à frente, na agenda do usuário', async () => {
+  it('ler_agenda pede a janela de N dias à frente, nas agendas do usuário', async () => {
     const { registro, agenda } = montar();
     await registro.executar('ler_agenda', { dias: 3 }, ctx);
-    const [emp, usu, prov, lim, janela] = agenda.listUpcoming.mock.calls[0];
-    expect([emp, usu, prov, lim]).toEqual(['e1', 'u1', 'google-calendar', 50]);
+    const [emp, usu, janela] = agenda.listarEventos.mock.calls[0];
+    expect([emp, usu]).toEqual(['e1', 'u1']);
     const horas = (new Date(janela.fim).getTime() - new Date(janela.inicio).getTime()) / 3_600_000;
     expect(Math.round(horas)).toBe(72);
   });
@@ -136,6 +136,6 @@ describe('formatação', () => {
       { id: '1', titulo: 'Feriado', inicio: '2026-11-15T00:00:00Z', fim: '2026-11-16T00:00:00Z', diaInteiro: true },
       { id: '2', titulo: 'Cancelado', inicio: '2026-11-13T10:00:00Z', fim: '2026-11-13T11:00:00Z', diaInteiro: false, cancelado: true },
     ]);
-    expect(t).toBe('- 2026-11-15 (dia inteiro): Feriado');
+    expect(t).toBe('- 2026-11-15 (dia inteiro): Feriado\n  id: 1 | só leitura');
   });
 });

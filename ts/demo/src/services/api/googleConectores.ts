@@ -13,20 +13,162 @@ export interface AgendaEvento {
   fim: string;
   diaInteiro: boolean;
   organizador?: string;
-  participantes?: { email: string; nome?: string; confirmacao?: string }[];
+  participantes?: { email: string; nome?: string; confirmacao?: string; organizador?: boolean }[];
   link?: string;
   reuniaoUrl?: string;
   cancelado?: boolean;
+  /** Agenda de onde veio. */
+  calendarioId?: string;
+  /** Cor da agenda (#rrggbb). */
+  cor?: string;
+  /** Versão no Google: edições conferem que ninguém mudou antes. */
+  etag?: string;
+  /** Direito na agenda + papel no evento. */
+  podeEditar?: boolean;
+  /** Resposta da própria pessoa, quando é convidada. */
+  minhaResposta?: RespostaConvite;
+  recorrente?: boolean;
 }
+
+export type RespostaConvite = "accepted" | "declined" | "tentative" | "needsAction";
+
+export interface AgendaCalendario {
+  id: string;
+  nome: string;
+  descricao?: string;
+  cor: string;
+  fuso?: string;
+  primaria: boolean;
+  /** owner | writer | reader | freeBusyReader */
+  acesso: string;
+  selecionada: boolean;
+  criadaPeloOracle: boolean;
+}
+
+/** O que a conexão permite (escopos concedidos). */
+export interface CapacidadesAgenda {
+  conectado: boolean;
+  ler: boolean;
+  eventos: boolean;
+  criarAgendas: boolean;
+  lista: boolean;
+}
+
+export interface NovoEventoAgenda {
+  titulo: string;
+  inicio: string;
+  fim: string;
+  diaInteiro?: boolean;
+  descricao?: string;
+  local?: string;
+  participantes?: string[];
+  calendarioId?: string;
+  comMeet?: boolean;
+}
+
+export interface NovaAgenda {
+  nome: string;
+  descricao?: string;
+  fuso?: string;
+  cor?: string;
+}
+
+const AGENDA = "/conectores/agenda/google-calendar";
+const enc = encodeURIComponent;
 
 export async function listarEventosAgendaApi(
   limite = 100,
 ): Promise<{ conta: string | null; eventos: AgendaEvento[] }> {
   const { data } = await axios.get<{ conta: string | null; eventos: AgendaEvento[] }>(
-    "/conectores/agenda/google-calendar/eventos",
+    `${AGENDA}/eventos`,
     { params: { limite } },
   );
   return data;
+}
+
+/** Eventos de todas as agendas visíveis (ou das pedidas) numa janela. */
+export async function listarEventosJanelaApi(
+  inicio: Date,
+  fim: Date,
+  calendarios?: string[],
+): Promise<{ conta: string | null; eventos: AgendaEvento[] }> {
+  const { data } = await axios.get<{ conta: string | null; eventos: AgendaEvento[] }>(
+    `${AGENDA}/eventos`,
+    {
+      params: {
+        inicio: inicio.toISOString(),
+        fim: fim.toISOString(),
+        ...(calendarios?.length ? { calendarios: calendarios.join(",") } : {}),
+      },
+    },
+  );
+  return data;
+}
+
+export async function capacidadesAgendaApi(): Promise<CapacidadesAgenda> {
+  const { data } = await axios.get<CapacidadesAgenda>(`${AGENDA}/capacidades`);
+  return data;
+}
+
+export async function listarCalendariosApi(): Promise<AgendaCalendario[]> {
+  const { data } = await axios.get<{ calendarios: AgendaCalendario[] }>(`${AGENDA}/calendarios`);
+  return data.calendarios;
+}
+
+export async function criarEventoAgendaApi(
+  evento: NovoEventoAgenda,
+): Promise<{ id: string | null; link: string | null }> {
+  const { data } = await axios.post(`${AGENDA}/eventos`, evento);
+  return data;
+}
+
+export async function editarEventoAgendaApi(
+  calendarioId: string,
+  eventoId: string,
+  campos: Partial<NovoEventoAgenda> & { avisarConvidados?: boolean; etag?: string },
+): Promise<void> {
+  await axios.patch(`${AGENDA}/eventos/${enc(calendarioId)}/${enc(eventoId)}`, campos);
+}
+
+export async function excluirEventoAgendaApi(
+  calendarioId: string,
+  eventoId: string,
+  opcoes: { etag?: string; avisar?: boolean } = {},
+): Promise<void> {
+  await axios.delete(`${AGENDA}/eventos/${enc(calendarioId)}/${enc(eventoId)}`, {
+    params: {
+      ...(opcoes.etag ? { etag: opcoes.etag } : {}),
+      ...(opcoes.avisar ? { avisar: "true" } : {}),
+    },
+  });
+}
+
+export async function responderConviteApi(
+  calendarioId: string,
+  eventoId: string,
+  resposta: Exclude<RespostaConvite, "needsAction">,
+): Promise<void> {
+  await axios.post(`${AGENDA}/eventos/${enc(calendarioId)}/${enc(eventoId)}/resposta`, { resposta });
+}
+
+export async function criarAgendaApi(agenda: NovaAgenda): Promise<{ id: string }> {
+  const { data } = await axios.post(`${AGENDA}/calendarios`, agenda);
+  return data;
+}
+
+export async function editarAgendaApi(calendarioId: string, agenda: Partial<NovaAgenda>): Promise<void> {
+  await axios.patch(`${AGENDA}/calendarios/${enc(calendarioId)}`, agenda);
+}
+
+export async function excluirAgendaApi(calendarioId: string): Promise<void> {
+  await axios.delete(`${AGENDA}/calendarios/${enc(calendarioId)}`);
+}
+
+export async function ajustarAgendaNaListaApi(
+  calendarioId: string,
+  ajuste: { cor?: string; oculta?: boolean },
+): Promise<void> {
+  await axios.patch(`${AGENDA}/calendarios/${enc(calendarioId)}/lista`, ajuste);
 }
 
 export interface DriveArquivo {

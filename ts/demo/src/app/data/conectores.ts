@@ -74,7 +74,7 @@ const connectorCatalog: Connector[] = [
   { id: "outlook", rank: 55, name: "Outlook", category: "email", objective: "E-mail corporativo (Microsoft 365)", permissions: ["Ler e-mails", "Enviar e responder e-mails pelo Assistente (sempre com sua aprovação)", "Salvar e-mails no Repositório", "Acessar a conta autorizada"], brand: "#0072c6", initials: "O", oauth: true, isNew: true },
 
   // Agenda — OAuth real (backend: src/conectores/agenda.controller.ts).
-  { id: "google-calendar", rank: 56, name: "Google Calendar", category: "agenda", objective: "Agenda e reuniões", permissions: ["Ler agenda e eventos", "Criar eventos pelo Assistente (sempre com sua aprovação)", "Salvar eventos no Repositório"], brand: "#1a73e8", initials: "GC", oauth: true, isNew: true },
+  { id: "google-calendar", rank: 56, name: "Google Calendar", category: "agenda", objective: "Agenda e reuniões", permissions: ["Ler suas agendas e eventos", "Criar, editar e excluir eventos e responder convites (pelo Assistente, sempre com sua aprovação)", "Criar agendas e gerenciar as criadas pelo Oracle", "Mudar cor e visibilidade das agendas", "Salvar eventos no Repositório"], brand: "#1a73e8", initials: "GC", oauth: true, isNew: true },
 
   // Identidade & Acessos
   { id: "azure-ad", rank: 6, name: "Azure AD", category: "identidade", objective: "Gestão de acessos", permissions: ["Autenticar usuários", "Sincronizar usuários", "Acessar grupos", "Provisionar contas"], brand: "#0078d4", initials: "AD" },

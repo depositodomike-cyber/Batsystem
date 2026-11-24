@@ -22,6 +22,7 @@ interface VinculoOauth {
   teamId: string | null;
   teamName: string | null;
   contaRef: string;
+  scopes: string | null;
 }
 
 /** Resultado de ressincronizar uma conta OAuth. */
@@ -175,11 +176,14 @@ const PROVIDERS: OauthProvider[] = [
     scopes: [
       'openid',
       'email',
-      // Leitura + criação de eventos: o Assistente pode criar um evento,
-      // SEMPRE com aprovação humana dos dados exatos. Não altera nem apaga
-      // eventos existentes.
+      // Leitura de todas as agendas; eventos (criar, editar, excluir,
+      // responder) pela tela ou pelo Assistente — este SEMPRE com aprovação
+      // humana dos dados exatos; agendas novas (o Oracle só gerencia as que
+      // ele criou); cor/visibilidade na lista. Ver agenda-capacidades.ts.
       'https://www.googleapis.com/auth/calendar.readonly',
       'https://www.googleapis.com/auth/calendar.events',
+      'https://www.googleapis.com/auth/calendar.app.created',
+      'https://www.googleapis.com/auth/calendar.calendarlist',
     ].join(' '),
     extraAuthorizeParams: GOOGLE_AUTHORIZE_PARAMS,
     defaultRedirectUrl:
@@ -443,6 +447,24 @@ export class OauthProviderService {
     const provider = this.requireProvider(providerId, kind);
     const vinculo = await this.vinculoDe(empresaId, usuarioId, provider, conta);
     return this.tokenDoVinculo(provider, vinculo, opcoes.forcarRenovacao ?? false);
+  }
+
+  /**
+   * Escopos concedidos na conexão deste usuário (como o provedor os
+   * devolveu). `null` = não conectado.
+   */
+  async escoposConcedidos(
+    empresaId: string,
+    usuarioId: string,
+    providerId: string,
+    kind: ProviderKind,
+  ): Promise<string | null> {
+    const provider = this.requireProvider(providerId, kind);
+    const vinculo = await this.vinculoDe(empresaId, usuarioId, provider);
+    if (!vinculo?.accessTokenEncrypted) return null;
+    // Sem registro dos escopos (conexão antiga): nada além do que o Google
+    // provar — a tela pede para reconectar (GH-20).
+    return vinculo.scopes ?? '';
   }
 
   /**

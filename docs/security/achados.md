@@ -91,3 +91,11 @@ Mantido a partir dos pareceres do Security Engineer Agent (`gates/`). Formato de
 | GH-14 | BAIXA | ABERTO | Destino da resposta de e-mail extraído do resumo por regex (pode recusar resposta legítima; não desvia) | gates/acoes-chat-r2 | Guardar o destino em campo estruturado da aprovação |
 | GH-15 | BAIXA | ABERTO | Voz: 2º comando direto em < 3 s é negado com erro em vez de pedir aprovação (fail-closed) | gates/acoes-chat-r2 | Limite de 3 s também em `dispensaPermitida` |
 | GH-16 | INFO | CORRIGIDO | `liberacao.spec` falhava com GH-01..03 aguardando revalidação | gates/acoes-chat-r2 | Status atualizados para VALIDADO |
+| GH-17 | MEDIA | CORRIGIDO | Ids de agenda/evento "." ou ".." eram normalizados pelo fetch: a chamada caía na AGENDA inteira (excluir/renomear com o cartão descrevendo um evento) | gates/agenda-r1 | `segmentoId` recusa ids vazios ou só de pontos em toda URL do Google; zod/DTO com `ID_GOOGLE_VALIDO`; `lerEvento` exige `kind = calendar#event`. Testes "ids do Google em URL (GH-17)". Pendente revalidação |
+| GH-18 | BAIXA | CORRIGIDO | Título/local de terceiros entravam crus no cartão de aprovação (podiam imitar campos) | gates/agenda-r1 | `detalheEvento` tira controle, aspas e `|`, e limita o tamanho. Pendente revalidação |
+| GH-19 | BAIXA | CORRIGIDO | Cartão listava até 20 convidados sem dizer que havia mais | gates/agenda-r1 | Mostra "e +N outros". Pendente revalidação |
+| GH-20 | BAIXA | CORRIGIDO | Sem escopos gravados, a conexão era tratada como tendo todos os pedidos | gates/agenda-r1 | `escoposConcedidos` devolve vazio; a tela pede para reconectar. Pendente revalidação |
+| GH-21 | INFO | ACEITO | Assistente escreve com `conectores.visualizar`; a REST exige `exigirPodeAlterar` | gates/agenda-r1 | Mesmo padrão de GH-07; para conector pessoal as duas resolvem para `conectores.visualizar` |
+| GH-22 | INFO | ABERTO | `editar/excluir_evento_agenda` sem `avisarComDadosExternos` | gates/agenda-r1 | Decisão do dono |
+| GH-23 | INFO | CORRIGIDO | `calendarioId` omitido (`primary`) não casava com a lista: editar/excluir sempre negados (fail-closed) | gates/agenda-r1 | `lerEvento` resolve `primary` pela agenda principal |
+| GH-24 | INFO | ABERTO | `AgendaCriada` sem FK/cascade para usuário e empresa | gates/agenda-r1 | Decisão do dono: relação com `onDelete: Cascade` ou rotina de exclusão |

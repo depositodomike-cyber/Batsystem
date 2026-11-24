@@ -2200,3 +2200,18 @@ model PoliticaDesktop {
   @@unique([empresaId, usuarioId])
   @@map("politicas_desktop")
 }
+
+/// Agendas (calendários Google) que o Oracle criou para a pessoa. Com o
+/// escopo `calendar.app.created` o Oracle só pode renomear/excluir essas — e o
+/// Google não diz quais são, então guardamos os ids aqui.
+model AgendaCriada {
+  id           String   @id @default(cuid())
+  empresaId    String
+  usuarioId    String
+  /// Id do calendário no Google (ex.: "abc@group.calendar.google.com").
+  calendarioId String
+  criadoEm     DateTime @default(now())
+
+  @@unique([empresaId, usuarioId, calendarioId])
+  @@map("agendas_criadas")
+}

@@ -30,6 +30,15 @@ alterado ou apagado na sua conta Google.
    - `.../auth/gmail.readonly`
    - `.../auth/calendar.readonly`
    - `.../auth/drive.readonly`
+
+   Para a tela **Agenda** (criar/editar eventos e agendas) e para as ações do
+   Assistente na agenda, adicione também:
+   - `.../auth/calendar.events` — criar, editar, excluir e responder eventos
+   - `.../auth/calendar.app.created` — criar agendas novas e gerenciar as que o Oracle criou
+   - `.../auth/calendar.calendarlist` — cor e visibilidade das agendas na lista
+
+   Quem conectou antes desses escopos continua lendo a agenda; a tela mostra
+   "Reconecte" e só libera os botões novos depois de reconectar.
 4. **Público / Usuários de teste**: adicione **o seu e-mail Google**.
 5. Deixe o status em **Testing** (teste). Assim só os usuários de teste conseguem
    conectar e o Google não exige verificação do app.

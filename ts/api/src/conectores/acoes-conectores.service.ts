@@ -1,10 +1,14 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { PrismaService } from '@/prisma/prisma.service';
 import { OauthProviderService } from './oauth-provider.service';
+import { capacidadesAgenda, segmentoId, type CapacidadeAgenda, type CapacidadesAgenda } from './agenda-capacidades';
 
 /**
  * ESCRITAS nas contas pessoais conectadas: enviar/responder e-mail (Gmail,
@@ -45,6 +49,54 @@ export interface NovoEvento {
   descricao?: string;
   local?: string;
   participantes?: string[];
+  /** Agenda de destino (padrão: a principal). */
+  calendarioId?: string;
+  /** Cria uma sala do Google Meet. */
+  comMeet?: boolean;
+  /** Na edição: avisa os convidados atuais da mudança. */
+  avisarConvidados?: boolean;
+}
+
+export interface NovaAgenda {
+  nome: string;
+  descricao?: string;
+  /** Fuso IANA (ex.: America/Sao_Paulo). */
+  fuso?: string;
+  /** #rrggbb — só com o escopo da lista de agendas. */
+  cor?: string;
+}
+
+const GCAL = 'https://www.googleapis.com/calendar/v3';
+
+function urlEvento(calendarioId: string, eventoId: string): string {
+  return `${GCAL}/calendars/${segmentoId(calendarioId || 'primary')}/events/${segmentoId(eventoId)}`;
+}
+
+/** Campos do evento no formato do Google (só os informados). */
+export function corpoEvento(e: Partial<NovoEvento>, edicao = false): Record<string, unknown> {
+  // Na edição, trocar entre dia inteiro e horário exige zerar o outro campo.
+  const quando = (v: string) =>
+    e.diaInteiro
+      ? { date: v.slice(0, 10), ...(edicao ? { dateTime: null } : {}) }
+      : { dateTime: v, ...(edicao ? { date: null } : {}) };
+  return {
+    ...(e.titulo !== undefined ? { summary: e.titulo } : {}),
+    ...(e.descricao !== undefined ? { description: e.descricao } : {}),
+    ...(e.local !== undefined ? { location: e.local } : {}),
+    ...(e.inicio ? { start: quando(e.inicio) } : {}),
+    ...(e.fim ? { end: quando(e.fim) } : {}),
+    ...(e.participantes ? { attendees: e.participantes.map((email) => ({ email })) } : {}),
+    ...(e.comMeet
+      ? {
+          conferenceData: {
+            createRequest: {
+              requestId: `oracle-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              conferenceSolutionKey: { type: 'hangoutsMeet' },
+            },
+          },
+        }
+      : {}),
+  };
 }
 
 /** Frase única para conexões antigas, autorizadas antes do escopo de escrita. */
@@ -55,7 +107,10 @@ const RECONECTAR =
 export class AcoesConectoresService {
   private readonly logger = new Logger(AcoesConectoresService.name);
 
-  constructor(private readonly oauth: OauthProviderService) {}
+  constructor(
+    private readonly oauth: OauthProviderService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   // ---------------------------------------------------------------- e-mail
 
@@ -184,26 +239,194 @@ export class AcoesConectoresService {
     empresaId: string,
     usuarioId: string,
     evento: NovoEvento,
-  ): Promise<{ link: string | null }> {
-    const token = await this.oauth.getAccessToken(empresaId, usuarioId, 'google-calendar', 'agenda');
+  ): Promise<{ id: string | null; link: string | null }> {
+    const token = await this.tokenAgenda(empresaId, usuarioId, 'eventos');
     const participantes = evento.participantes ?? [];
     // Com convidados, o Google manda os convites — o resumo da aprovação avisa.
     const envio = participantes.length ? 'all' : 'none';
-    const quando = (v: string) => (evento.diaInteiro ? { date: v.slice(0, 10) } : { dateTime: v });
-    const criado = await this.chamar<{ htmlLink?: string }>(
+    const cal = segmentoId(evento.calendarioId || 'primary');
+    const criado = await this.chamar<{ id?: string; htmlLink?: string }>(
       'Google Agenda',
-      `https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=${envio}`,
+      `${GCAL}/calendars/${cal}/events?sendUpdates=${envio}${evento.comMeet ? '&conferenceDataVersion=1' : ''}`,
       token,
+      corpoEvento(evento),
+    );
+    return { id: criado?.id ?? null, link: criado?.htmlLink ?? null };
+  }
+
+  /**
+   * Altera só os campos informados. Com `etagEsperado`, o Google recusa (412)
+   * se o evento mudou desde que a pessoa o viu — nada é sobrescrito às cegas.
+   */
+  async editarEvento(
+    empresaId: string,
+    usuarioId: string,
+    calendarioId: string,
+    eventoId: string,
+    campos: Partial<NovoEvento>,
+    etagEsperado?: string,
+  ): Promise<{ link: string | null }> {
+    const token = await this.tokenAgenda(empresaId, usuarioId, 'eventos');
+    const avisar = campos.participantes?.length || campos.avisarConvidados ? 'all' : 'none';
+    const editado = await this.requisitar<{ htmlLink?: string }>(
+      'Google Agenda',
+      `${urlEvento(calendarioId, eventoId)}?sendUpdates=${avisar}${campos.comMeet ? '&conferenceDataVersion=1' : ''}`,
+      token,
+      'PATCH',
+      corpoEvento(campos, true),
+      etagEsperado,
+    );
+    return { link: editado?.htmlLink ?? null };
+  }
+
+  async excluirEvento(
+    empresaId: string,
+    usuarioId: string,
+    calendarioId: string,
+    eventoId: string,
+    opcoes: { etagEsperado?: string; avisarConvidados?: boolean } = {},
+  ): Promise<void> {
+    const token = await this.tokenAgenda(empresaId, usuarioId, 'eventos');
+    await this.requisitar(
+      'Google Agenda',
+      `${urlEvento(calendarioId, eventoId)}?sendUpdates=${opcoes.avisarConvidados ? 'all' : 'none'}`,
+      token,
+      'DELETE',
+      undefined,
+      opcoes.etagEsperado,
+    );
+  }
+
+  /** Resposta ao convite: muda SÓ a linha da própria pessoa entre os convidados. */
+  async responderConvite(
+    empresaId: string,
+    usuarioId: string,
+    calendarioId: string,
+    eventoId: string,
+    resposta: 'accepted' | 'declined' | 'tentative',
+  ): Promise<void> {
+    const token = await this.tokenAgenda(empresaId, usuarioId, 'eventos');
+    const evento = await this.ler<{
+      etag?: string;
+      attendees?: { email?: string; self?: boolean; responseStatus?: string }[];
+    }>('Google Agenda', urlEvento(calendarioId, eventoId), token);
+    const convidados = evento.attendees ?? [];
+    if (!convidados.some((a) => a.self)) {
+      throw new BadRequestException('Você não é convidado deste evento.');
+    }
+    await this.requisitar(
+      'Google Agenda',
+      `${urlEvento(calendarioId, eventoId)}?sendUpdates=all`,
+      token,
+      'PATCH',
+      { attendees: convidados.map((a) => (a.self ? { ...a, responseStatus: resposta } : a)) },
+      // Lido agora: se o organizador mexer na lista entre a leitura e a
+      // escrita, não sobrescrevemos a mudança dele.
+      evento.etag,
+    );
+  }
+
+  /** Nova agenda (calendário secundário). Fica registrada como criada pelo Oracle. */
+  async criarAgenda(
+    empresaId: string,
+    usuarioId: string,
+    agenda: NovaAgenda,
+  ): Promise<{ id: string }> {
+    const token = await this.tokenAgenda(empresaId, usuarioId, 'criarAgendas');
+    const criada = await this.chamar<{ id: string }>('Google Agenda', `${GCAL}/calendars`, token, {
+      summary: agenda.nome,
+      ...(agenda.descricao ? { description: agenda.descricao } : {}),
+      ...(agenda.fuso ? { timeZone: agenda.fuso } : {}),
+    });
+    await this.prisma.agendaCriada.upsert({
+      where: { empresaId_usuarioId_calendarioId: { empresaId, usuarioId, calendarioId: criada.id } },
+      create: { empresaId, usuarioId, calendarioId: criada.id },
+      update: {},
+    });
+    if (agenda.cor && (await this.capacidades(empresaId, usuarioId)).lista) {
+      await this.ajustarNaLista(empresaId, usuarioId, criada.id, { cor: agenda.cor }).catch((err) =>
+        this.logger.warn(`Cor da agenda nova não aplicada: ${String(err)}`),
+      );
+    }
+    return { id: criada.id };
+  }
+
+  async editarAgenda(
+    empresaId: string,
+    usuarioId: string,
+    calendarioId: string,
+    agenda: Partial<NovaAgenda>,
+  ): Promise<void> {
+    const mudaAgenda = agenda.nome !== undefined || agenda.descricao !== undefined || !!agenda.fuso;
+    if (mudaAgenda) {
+      const token = await this.tokenAgenda(empresaId, usuarioId, 'criarAgendas');
+      await this.exigirCriadaPeloOracle(empresaId, usuarioId, calendarioId);
+      await this.requisitar(
+        'Google Agenda',
+        `${GCAL}/calendars/${segmentoId(calendarioId)}`,
+        token,
+        'PATCH',
+        {
+          ...(agenda.nome !== undefined ? { summary: agenda.nome } : {}),
+          ...(agenda.descricao !== undefined ? { description: agenda.descricao } : {}),
+          ...(agenda.fuso ? { timeZone: agenda.fuso } : {}),
+        },
+      );
+    }
+    // A cor é da LISTA da pessoa: vale para qualquer agenda (escopo próprio).
+    if (agenda.cor) await this.ajustarNaLista(empresaId, usuarioId, calendarioId, { cor: agenda.cor });
+  }
+
+  async excluirAgenda(empresaId: string, usuarioId: string, calendarioId: string): Promise<void> {
+    const token = await this.tokenAgenda(empresaId, usuarioId, 'criarAgendas');
+    await this.exigirCriadaPeloOracle(empresaId, usuarioId, calendarioId);
+    await this.requisitar('Google Agenda', `${GCAL}/calendars/${segmentoId(calendarioId)}`, token, 'DELETE');
+    await this.prisma.agendaCriada.deleteMany({ where: { empresaId, usuarioId, calendarioId } });
+  }
+
+  /** Cor e visibilidade da agenda na lista da pessoa (não muda a agenda em si). */
+  async ajustarNaLista(
+    empresaId: string,
+    usuarioId: string,
+    calendarioId: string,
+    ajuste: { cor?: string; oculta?: boolean },
+  ): Promise<void> {
+    const token = await this.tokenAgenda(empresaId, usuarioId, 'lista');
+    await this.requisitar(
+      'Google Agenda',
+      `${GCAL}/users/me/calendarList/${segmentoId(calendarioId)}${ajuste.cor ? '?colorRgbFormat=true' : ''}`,
+      token,
+      'PATCH',
       {
-        summary: evento.titulo,
-        ...(evento.descricao ? { description: evento.descricao } : {}),
-        ...(evento.local ? { location: evento.local } : {}),
-        start: quando(evento.inicio),
-        end: quando(evento.fim),
-        ...(participantes.length ? { attendees: participantes.map((email) => ({ email })) } : {}),
+        ...(ajuste.cor ? { backgroundColor: ajuste.cor, foregroundColor: '#ffffff' } : {}),
+        ...(ajuste.oculta !== undefined ? { hidden: ajuste.oculta } : {}),
       },
     );
-    return { link: criado?.htmlLink ?? null };
+  }
+
+  /** O que a conexão desta pessoa permite (escopos concedidos). */
+  async capacidades(empresaId: string, usuarioId: string): Promise<CapacidadesAgenda> {
+    return capacidadesAgenda(
+      await this.oauth.escoposConcedidos(empresaId, usuarioId, 'google-calendar', 'agenda'),
+    );
+  }
+
+  /** Token da agenda, só se a conexão tiver o escopo da ação. */
+  private async tokenAgenda(empresaId: string, usuarioId: string, precisa: CapacidadeAgenda): Promise<string> {
+    const token = await this.oauth.getAccessToken(empresaId, usuarioId, 'google-calendar', 'agenda');
+    if (!(await this.capacidades(empresaId, usuarioId))[precisa]) {
+      throw new ForbiddenException(`A conexão do Google Agenda não tem permissão para isso: ${RECONECTAR}.`);
+    }
+    return token;
+  }
+
+  private async exigirCriadaPeloOracle(empresaId: string, usuarioId: string, calendarioId: string): Promise<void> {
+    const criada = await this.prisma.agendaCriada.findUnique({
+      where: { empresaId_usuarioId_calendarioId: { empresaId, usuarioId, calendarioId } },
+    });
+    if (!criada) {
+      throw new ForbiddenException('Esta agenda não foi criada pelo Oracle; altere-a no Google Agenda.');
+    }
   }
 
   // ---------------------------------------------------------------- HTTP
@@ -220,8 +443,10 @@ export class AcoesConectoresService {
     label: string,
     url: string,
     token: string,
-    metodo: 'GET' | 'POST',
+    metodo: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     corpo?: unknown,
+    /** Só aplica se a versão (etag) ainda for esta. */
+    seVersao?: string,
   ): Promise<T> {
     let res: Response;
     try {
@@ -230,6 +455,7 @@ export class AcoesConectoresService {
         headers: {
           Authorization: `Bearer ${token}`,
           ...(corpo !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(seVersao ? { 'If-Match': seVersao } : {}),
         },
         ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}),
       });
@@ -244,7 +470,10 @@ export class AcoesConectoresService {
       if (res.status === 401 || res.status === 403) {
         throw new BadRequestException(`O ${label} recusou a ação: ${RECONECTAR}.`);
       }
-      if (res.status === 404) throw new BadRequestException(`O ${label} não encontrou o item pedido.`);
+      if (res.status === 404 || res.status === 410) throw new BadRequestException(`O ${label} não encontrou o item pedido.`);
+      if (res.status === 412) {
+        throw new ConflictException(`O item mudou no ${label} desde que você o viu; nada foi alterado. Atualize e tente de novo.`);
+      }
       if (res.status === 400) throw new BadRequestException(`O ${label} recusou os dados enviados.`);
       throw new ServiceUnavailableException(`O ${label} falhou (${res.status}). Tente novamente.`);
     }

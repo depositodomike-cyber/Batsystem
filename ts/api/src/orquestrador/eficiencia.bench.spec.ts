@@ -128,7 +128,7 @@ function montar() {
     new FerramentasConectores({} as never, {} as never, {} as never),
     new FerramentasWeb(),
     undefined,
-    new FerramentasAcoes({} as never, {} as never, {} as never),
+    new FerramentasAcoes({} as never, {} as never, {} as never, {} as never),
   );
   const execucoes: string[] = [];
   let tamanhoResultado = 4000;

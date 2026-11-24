@@ -45,7 +45,12 @@ export function formatarEventos(eventos: AgendaEvento[]): string {
         : '';
       const local = e.local ? ` | local: ${e.local}` : '';
       const descricao = e.descricao ? `\n  ${e.descricao.replace(/\s+/g, ' ').slice(0, 300)}` : '';
-      return `- ${quando}: ${e.titulo || '(sem título)'}${local}${pessoas}${descricao}`;
+      // Ids e direitos: o modelo precisa deles para editar/excluir/responder.
+      const ids =
+        `\n  id: ${e.id}${e.calendarioId ? ` | calendarioId: ${e.calendarioId}` : ''}` +
+        `${e.podeEditar ? ' | pode editar' : ' | só leitura'}` +
+        `${e.minhaResposta ? ` | convite: ${e.minhaResposta}` : ''}${e.recorrente ? ' | série recorrente' : ''}`;
+      return `- ${quando}: ${e.titulo || '(sem título)'}${local}${pessoas}${ids}${descricao}`;
     })
     .join('\n');
 }
@@ -105,8 +110,9 @@ export class FerramentasConectores {
       cache: { ttlMs: 60000 },
       dadosExternos: true,
       descricao:
-        'Lê os próximos compromissos da agenda do PRÓPRIO usuário (Google Agenda conectada): horário, título, local e participantes. ' +
-        'Use para planejar o dia/semana, achar horários ou preparar reuniões.',
+        'Lê os próximos compromissos de todas as agendas visíveis do PRÓPRIO usuário (Google Agenda conectada): horário, título, local, ' +
+        'participantes, id, calendarioId e se pode editar. Use para planejar o dia/semana, achar horários, preparar reuniões e ' +
+        'antes de editar_evento_agenda, excluir_evento_agenda ou responder_convite_agenda (que precisam do id e do calendarioId).',
       esquema: z.object({
         dias: z.number().int().min(1).max(30).optional().describe('Quantos dias à frente (padrão 7).'),
       }),
@@ -115,11 +121,11 @@ export class FerramentasConectores {
       executar: async ({ dias }, ctx) => {
         const agora = new Date();
         const fim = new Date(agora.getTime() + (dias ?? 7) * 24 * 60 * 60 * 1000);
-        const eventos = await this.agenda.listUpcoming(ctx.user.empresaId, ctx.user.id, 'google-calendar', 50, {
+        const eventos = await this.agenda.listarEventos(ctx.user.empresaId, ctx.user.id, {
           inicio: agora.toISOString(),
           fim: fim.toISOString(),
         });
-        return { conteudo: formatarEventos(eventos) };
+        return { conteudo: formatarEventos(eventos.slice(0, 80)) };
       },
     });
   }

@@ -1,14 +1,23 @@
-// AÇÕES do Assistente a partir do chat: enviar/responder e-mail, criar evento
-// na agenda e criar/editar regras. Todas são escritas: nenhuma roda sem a
+// AÇÕES do Assistente a partir do chat: enviar/responder e-mail, criar/editar/
+// excluir/responder eventos, criar agendas
+// e criar/editar regras. Todas são escritas: nenhuma roda sem a
 // aprovação humana dos parâmetros exatos (PoliticaExecucaoService) — o resumo
 // abaixo é o texto que a pessoa lê no cartão de aprovação, então ele mostra
 // tudo o que vai sair (destinatários, assunto, corpo, convidados).
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { AcoesConectoresService } from '@/conectores/acoes-conectores.service';
+import { AgendaApiService, type AgendaEvento } from '@/conectores/agenda-api.service';
+import { ID_GOOGLE_VALIDO } from '@/conectores/agenda-capacidades';
 import { MemoriasService } from '@/memorias/memorias.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { definirFerramenta, ErroFerramenta, type Ferramenta } from './ferramenta';
+import {
+  definirFerramenta,
+  ErroFerramenta,
+  type AvaliacaoDinamica,
+  type ContextoFerramenta,
+  type Ferramenta,
+} from './ferramenta';
 
 /** Teto do corpo de e-mail e da descrição do evento. */
 export const MAX_CORPO_EMAIL = 20_000;
@@ -18,12 +27,45 @@ const TRECHO_RESUMO = 400;
 const email = z.string().trim().email().max(254);
 const listaEmails = z.array(email).min(1).max(20);
 
+/** Id de agenda/evento do Google: nada de "."/"..", barra ou espaço (GH-17). */
+const idGoogle = z.string().trim().regex(ID_GOOGLE_VALIDO, 'Id inválido.');
+
+/** Texto de terceiros no cartão: uma linha, sem aspas nem barras verticais, curto (GH-18). */
+const limpo = (t: string, max = 120) => {
+  const s = t.replace(/[\u0000-\u001f\u007f"|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+};
+
 const trecho = (t: string) => (t.length > TRECHO_RESUMO ? `${t.slice(0, TRECHO_RESUMO)}…` : t);
 
 /** Linha da aprovação de uma resposta: destino real, remetente e assunto. */
 export function detalheResposta(o: { de: string; responderPara: string; assunto: string }): string {
   const desvio = o.responderPara !== o.de ? ' | ⚠ ATENÇÃO: o Reply-To manda a resposta para outro endereço que não o remetente' : '';
   return `Vai para: ${o.responderPara} | Remetente original: ${o.de} | Assunto: ${o.assunto || '(sem assunto)'}${desvio}`;
+}
+
+/**
+ * Retrato do evento como está AGORA, para o cartão de aprovação: o dono vê o
+ * que vai mudar/sumir, quem será avisado e se é série. Termina com a versão
+ * (etag) que a execução exige — mudou depois da aprovação, nada é aplicado.
+ */
+export function detalheEvento(e: AgendaEvento): string {
+  const quando = e.diaInteiro
+    ? `dia inteiro, ${e.inicio.slice(0, 10)}`
+    : `${e.inicio.replace('T', ' ').slice(0, 16)} → ${e.fim.replace('T', ' ').slice(11, 16)} (UTC)`;
+  const todos = e.participantes ?? [];
+  const convidados = todos.length
+    ? ` | Convidados (serão avisados): ${todos.map((p) => limpo(p.email, 254)).slice(0, 20).join(', ')}` +
+      `${todos.length > 20 ? ` e +${todos.length - 20} outros` : ''}`
+    : '';
+  const serie = e.recorrente ? ' | Série recorrente: só esta ocorrência' : '';
+  return `Evento atual: "${limpo(e.titulo)}" — ${quando}${e.local ? ` | Local: ${limpo(e.local)}` : ''}${convidados}${serie} | Versão: ${e.etag ?? '?'}`;
+}
+
+/** Versão (etag) gravada no resumo aprovado por `detalheEvento`. */
+export function versaoAprovada(resumo: string | undefined): string | undefined {
+  const v = resumo?.match(/\| Versão: (\S+)$/)?.[1];
+  return v && v !== '?' ? v : undefined;
 }
 
 /** Mensagem de erro do serviço (BadRequest etc.) devolvida ao modelo como ErroFerramenta. */
@@ -43,6 +85,7 @@ export class FerramentasAcoes {
     private readonly acoes: AcoesConectoresService,
     private readonly memorias: MemoriasService,
     private readonly prisma: PrismaService,
+    private readonly agenda: AgendaApiService,
   ) {}
 
   todas(): Ferramenta[] {
@@ -50,6 +93,10 @@ export class FerramentasAcoes {
       this.enviarEmail(),
       this.responderEmail(),
       this.criarEventoAgenda(),
+      this.editarEventoAgenda(),
+      this.excluirEventoAgenda(),
+      this.responderConviteAgenda(),
+      this.criarAgenda(),
       this.listarRegras(),
       this.criarRegra(),
       this.editarRegra(),
@@ -123,19 +170,7 @@ export class FerramentasAcoes {
       },
       executar: async ({ provedor, mensagemId, corpo }, ctx) =>
         comoErroFerramenta(async () => {
-          const resumo = ctx.execucao?.aprovacaoId
-            ? (
-                await this.prisma.aprovacaoAcao.findFirst({
-                  where: {
-                    id: ctx.execucao.aprovacaoId,
-                    empresaId: ctx.user.empresaId,
-                    solicitanteId: ctx.user.id,
-                    status: 'aprovada',
-                  },
-                  select: { resumo: true },
-                })
-              )?.resumo
-            : undefined;
+          const resumo = await this.resumoAprovado(ctx);
           const destino = resumo?.match(/Vai para: (.+?) \| /)?.[1];
           if (!destino) throw new ErroFerramenta('Resposta sem aprovação com o destinatário; nada foi enviado.');
           const r = await this.acoes.responderEmail(
@@ -169,12 +204,14 @@ export class FerramentasAcoes {
         descricao: z.string().trim().max(MAX_CORPO_EMAIL).optional(),
         local: z.string().trim().max(300).optional(),
         participantes: z.array(email).max(50).optional().describe('E-mails dos convidados (recebem convite).'),
+        calendarioId: idGoogle.optional().describe('Agenda de destino (calendarioId de ler_agenda). Padrão: a principal.'),
+        comMeet: z.boolean().optional().describe('Cria uma sala do Google Meet.'),
       }),
       risco: 'escrita_externa',
       permissao: 'conectores.visualizar',
-      resumir: ({ titulo, inicio, fim, diaInteiro, local, descricao, participantes }) =>
-        `Criar na Google Agenda: "${titulo}" — ${diaInteiro ? `dia inteiro, ${inicio.slice(0, 10)} → ${fim.slice(0, 10)}` : `${inicio} → ${fim}`}` +
-        `${local ? `, em ${local}` : ''}` +
+      resumir: ({ titulo, inicio, fim, diaInteiro, local, descricao, participantes, calendarioId, comMeet }) =>
+        `Criar na Google Agenda${calendarioId && calendarioId !== 'primary' ? ` (agenda ${calendarioId})` : ''}: "${titulo}" — ${diaInteiro ? `dia inteiro, ${inicio.slice(0, 10)} → ${fim.slice(0, 10)}` : `${inicio} → ${fim}`}` +
+        `${local ? `, em ${local}` : ''}${comMeet ? ', com Google Meet' : ''}` +
         `${participantes?.length ? `. Convites serão enviados para: ${participantes.join(', ')}` : ''}.` +
         `${descricao ? `\n\nDescrição${participantes?.length ? ' (vai para os convidados)' : ''}:\n${trecho(descricao)}` : ''}`,
       executar: async (evento, ctx) =>
@@ -188,6 +225,215 @@ export class FerramentasAcoes {
           return { conteudo: `Evento "${evento.titulo}" criado na agenda.${r.link ? ` Link: ${r.link}` : ''}` };
         }),
     });
+  }
+
+  /**
+   * Alterar um evento existente. GH-03: `avaliar` lê o evento ANTES e põe no
+   * resumo aprovado como ele está e a versão (etag); `executar` só aplica se
+   * a versão ainda for a mesma — o Google recusa (412) se alguém mudou antes.
+   */
+  private editarEventoAgenda() {
+    return definirFerramenta({
+      nome: 'editar_evento_agenda',
+      dadosExternos: true,
+      descricao:
+        'Altera um evento EXISTENTE na Google Agenda do PRÓPRIO usuário (título, horário, local, descrição, convidados). ' +
+        'Use o id e o calendarioId que ler_agenda mostra, e só em evento marcado "pode editar". Envie só os campos que mudam; ' +
+        'participantes SUBSTITUI a lista inteira de convidados. Em série recorrente, altera só a ocorrência indicada. ' +
+        'Use só quando o usuário pedir para mudar/remarcar algo. O usuário aprova antes.',
+      esquema: z.object({
+        eventoId: idGoogle,
+        calendarioId: idGoogle.optional().describe('Padrão: a agenda principal.'),
+        titulo: z.string().trim().min(1).max(200).optional(),
+        inicio: z.string().trim().min(10).max(40).optional(),
+        fim: z.string().trim().min(10).max(40).optional(),
+        diaInteiro: z.boolean().optional(),
+        descricao: z.string().trim().max(MAX_CORPO_EMAIL).optional(),
+        local: z.string().trim().max(300).optional(),
+        participantes: z.array(email).max(50).optional().describe('Lista COMPLETA de convidados após a mudança.'),
+        avisarConvidados: z.boolean().optional().describe('Avisa os convidados da mudança (padrão: sim, se houver).'),
+      }),
+      risco: 'escrita_externa',
+      permissao: 'conectores.visualizar',
+      resumir: (e) => {
+        const mudancas = [
+          e.titulo !== undefined ? `título → "${e.titulo}"` : '',
+          e.inicio || e.fim
+            ? `horário → ${e.diaInteiro ? `dia inteiro, ${(e.inicio ?? '').slice(0, 10)} → ${(e.fim ?? '').slice(0, 10)}` : `${e.inicio ?? '(mantém)'} → ${e.fim ?? '(mantém)'}`}`
+            : '',
+          e.local !== undefined ? `local → ${e.local || '(sem local)'}` : '',
+          e.participantes ? `convidados → ${e.participantes.join(', ') || '(nenhum)'}` : '',
+          e.descricao !== undefined ? `descrição → ${trecho(e.descricao) || '(vazia)'}` : '',
+        ].filter(Boolean);
+        return `Alterar evento na Google Agenda: ${mudancas.join('; ') || '(nada)'}`;
+      },
+      avaliar: async (e, ctx) => this.avaliarEvento(e.calendarioId, e.eventoId, ctx, { exigeEdicao: true }),
+      executar: async (e, ctx) =>
+        comoErroFerramenta(async () => {
+          if (e.inicio && e.fim) {
+            const a = Date.parse(e.inicio);
+            const b = Date.parse(e.fim);
+            if (Number.isNaN(a) || Number.isNaN(b) || b < a) {
+              throw new ErroFerramenta('Datas inválidas: use ISO 8601 e fim depois do início.');
+            }
+          }
+          const etag = versaoAprovada(await this.resumoAprovado(ctx));
+          if (!etag) throw new ErroFerramenta('Alteração sem aprovação da versão do evento; nada foi alterado.');
+          const { eventoId, calendarioId, avisarConvidados, ...campos } = e;
+          const r = await this.acoes.editarEvento(
+            ctx.user.empresaId,
+            ctx.user.id,
+            calendarioId || 'primary',
+            eventoId,
+            { ...campos, avisarConvidados: avisarConvidados ?? true },
+            etag,
+          );
+          return { conteudo: `Evento alterado na agenda.${r.link ? ` Link: ${r.link}` : ''}` };
+        }),
+    });
+  }
+
+  private excluirEventoAgenda() {
+    return definirFerramenta({
+      nome: 'excluir_evento_agenda',
+      dadosExternos: true,
+      descricao:
+        'Exclui (cancela) um evento da Google Agenda do PRÓPRIO usuário. Use o id e o calendarioId de ler_agenda, só em evento ' +
+        'marcado "pode editar". Em série recorrente, exclui só a ocorrência indicada. Para recusar um convite de outra pessoa, ' +
+        'use responder_convite_agenda. Use só quando o usuário pedir para cancelar/apagar. O usuário aprova antes.',
+      esquema: z.object({
+        eventoId: idGoogle,
+        calendarioId: idGoogle.optional().describe('Padrão: a agenda principal.'),
+        avisarConvidados: z.boolean().optional().describe('Avisa os convidados do cancelamento (padrão: sim).'),
+      }),
+      risco: 'escrita_externa',
+      permissao: 'conectores.visualizar',
+      resumir: ({ avisarConvidados }) =>
+        `Excluir evento da Google Agenda${avisarConvidados === false ? ' (sem avisar os convidados)' : ''}`,
+      avaliar: async (e, ctx) => this.avaliarEvento(e.calendarioId, e.eventoId, ctx, { exigeEdicao: true }),
+      executar: async ({ eventoId, calendarioId, avisarConvidados }, ctx) =>
+        comoErroFerramenta(async () => {
+          const etag = versaoAprovada(await this.resumoAprovado(ctx));
+          if (!etag) throw new ErroFerramenta('Exclusão sem aprovação da versão do evento; nada foi excluído.');
+          await this.acoes.excluirEvento(ctx.user.empresaId, ctx.user.id, calendarioId || 'primary', eventoId, {
+            etagEsperado: etag,
+            avisarConvidados: avisarConvidados ?? true,
+          });
+          return { conteudo: 'Evento excluído da agenda.' };
+        }),
+    });
+  }
+
+  private responderConviteAgenda() {
+    const RESPOSTA = { sim: 'accepted', talvez: 'tentative', nao: 'declined' } as const;
+    const ROTULO = { sim: 'Sim (vou)', talvez: 'Talvez', nao: 'Não (recusar)' } as const;
+    return definirFerramenta({
+      nome: 'responder_convite_agenda',
+      dadosExternos: true,
+      descricao:
+        'Responde a um convite de evento recebido na Google Agenda do PRÓPRIO usuário: sim, talvez ou não. ' +
+        'Use o id e o calendarioId de ler_agenda. O organizador é avisado. O usuário aprova antes.',
+      esquema: z.object({
+        eventoId: idGoogle,
+        calendarioId: idGoogle.optional().describe('Padrão: a agenda principal.'),
+        resposta: z.enum(['sim', 'talvez', 'nao']),
+      }),
+      risco: 'escrita_externa',
+      permissao: 'conectores.visualizar',
+      resumir: ({ resposta }) => `Responder convite na Google Agenda: ${ROTULO[resposta]}`,
+      avaliar: async (e, ctx) => this.avaliarEvento(e.calendarioId, e.eventoId, ctx, { exigeConvite: true }),
+      executar: async ({ eventoId, calendarioId, resposta }, ctx) =>
+        comoErroFerramenta(async () => {
+          await this.acoes.responderConvite(
+            ctx.user.empresaId,
+            ctx.user.id,
+            calendarioId || 'primary',
+            eventoId,
+            RESPOSTA[resposta],
+          );
+          return { conteudo: `Convite respondido: ${ROTULO[resposta]}.` };
+        }),
+    });
+  }
+
+  private criarAgenda() {
+    return definirFerramenta({
+      nome: 'criar_agenda',
+      dadosExternos: true,
+      descricao:
+        'Cria uma AGENDA nova (calendário secundário, ex.: "Viagens", "Projeto X") na Google Agenda do PRÓPRIO usuário. ' +
+        'Não é para criar evento (use criar_evento_agenda). O usuário aprova antes.',
+      esquema: z.object({
+        nome: z.string().trim().min(1).max(200),
+        descricao: z.string().trim().max(2000).optional(),
+        fuso: z.string().trim().max(60).optional().describe('Fuso IANA, ex.: America/Sao_Paulo.'),
+      }),
+      risco: 'escrita_externa',
+      permissao: 'conectores.visualizar',
+      resumir: ({ nome, descricao }) =>
+        `Criar a agenda "${nome}" na Google Agenda${descricao ? ` — ${trecho(descricao)}` : ''}`,
+      executar: async (a, ctx) =>
+        comoErroFerramenta(async () => {
+          const r = await this.acoes.criarAgenda(ctx.user.empresaId, ctx.user.id, a);
+          return { conteudo: `Agenda "${a.nome}" criada (calendarioId: ${r.id}).` };
+        }),
+    });
+  }
+
+  /**
+   * Lê o evento que vai ser mexido e decide: nega se a pessoa não pode
+   * (direito/convite) e, se pode, devolve o retrato atual para a aprovação,
+   * com a versão que a execução vai exigir.
+   */
+  private async avaliarEvento(
+    calendarioId: string | undefined,
+    eventoId: string,
+    ctx: ContextoFerramenta,
+    regra: { exigeEdicao?: boolean; exigeConvite?: boolean },
+  ): Promise<AvaliacaoDinamica> {
+    let ev: AgendaEvento;
+    try {
+      ev = await this.agenda.lerEvento(ctx.user.empresaId, ctx.user.id, calendarioId || 'primary', eventoId);
+    } catch (err) {
+      return {
+        decisao: 'negar',
+        risco: 'bloqueado',
+        motivo: `Não consegui ler o evento: ${err instanceof Error ? err.message : String(err)} Explique ao usuário.`,
+      };
+    }
+    if (regra.exigeEdicao && !ev.podeEditar) {
+      return {
+        decisao: 'negar',
+        risco: 'bloqueado',
+        motivo:
+          'O usuário não pode alterar este evento (é convidado ou a agenda é só leitura). ' +
+          'Explique; se for um convite, ofereça responder_convite_agenda.',
+      };
+    }
+    if (regra.exigeConvite && !ev.minhaResposta) {
+      return {
+        decisao: 'negar',
+        risco: 'bloqueado',
+        motivo: 'O usuário não é convidado deste evento (ou é o organizador). Explique ao usuário.',
+      };
+    }
+    return { decisao: 'aprovar', risco: 'escrita_externa', detalhe: detalheEvento(ev) };
+  }
+
+  /** Texto que o dono aprovou nesta execução (base do GH-03). */
+  private async resumoAprovado(ctx: ContextoFerramenta): Promise<string | undefined> {
+    if (!ctx.execucao?.aprovacaoId) return undefined;
+    return (
+      await this.prisma.aprovacaoAcao.findFirst({
+        where: {
+          id: ctx.execucao.aprovacaoId,
+          empresaId: ctx.user.empresaId,
+          solicitanteId: ctx.user.id,
+          status: 'aprovada',
+        },
+        select: { resumo: true },
+      })
+    )?.resumo;
   }
 
   // ---------------------------------------------------------------- regras

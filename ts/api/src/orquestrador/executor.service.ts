@@ -19,7 +19,15 @@ import { RevisorSegurancaService, type Parecer } from './revisor.service';
 import type { ModeloUsado } from '@/ai/alfred/tipos';
 import { comDetalheExecucao } from '@/ai/contexto-execucao';
 import { somarUsage } from '@/ai/uso-llm';
-import { diagnosticarExecucao, type SinalDesperdicio } from './diagnostico';
+import { assinaturaChamada, diagnosticarExecucao, type SinalDesperdicio } from './diagnostico';
+import {
+  limitesEfetivos,
+  NOTA_SEM_PROGRESSO,
+  notaRepeticao,
+  podeEstender,
+  registrarProgresso,
+  REPETICOES_PARA_NOTA,
+} from './progresso';
 import {
   chamadasNoHistorico,
   definicaoCarregar,
@@ -140,6 +148,14 @@ export interface EstadoExecutor {
   compactacoes?: number;
   /** Categorias de ferramenta que o modelo pediu para abrir (descoberta progressiva). */
   categoriasCarregadas?: string[];
+  /** Quantas vezes cada chamada (ferramenta + entrada) foi pedida. */
+  repeticoes?: Record<string, number>;
+  /** Chamadas que falharam (assinatura → erro): não são executadas de novo iguais. */
+  falhas?: Record<string, string>;
+  /** Extensões de limite concedidas por progresso. */
+  extensoes?: number;
+  /** Progresso dos últimos turnos (ver progresso.ts). */
+  progresso?: boolean[];
   /** O turno parado: resultados já prontos (null = aguardando) e as pendências. */
   pendente?: {
     blocos: (BlocoConversa | null)[];
@@ -162,6 +178,8 @@ export type ResultadoExecutor =
       modelo?: ModeloUsado;
       /** Sinais de desperdício medidos no loop (auditoria/observabilidade). */
       diagnostico?: SinalDesperdicio[];
+      /** Extensões de limite concedidas porque a execução estava progredindo. */
+      extensoes?: number;
     }
   | {
       tipo: 'pausa';
@@ -290,6 +308,17 @@ export function comPlano(plano: string, mensagens: MensagemComFerramentas[]): Me
     { ...primeira, blocos: [{ tipo: 'texto', texto: blocoPlano(plano) }, ...primeira.blocos] },
     ...resto,
   ];
+}
+
+/** Acrescenta uma nota do sistema ao último resultado do turno (DEPOIS do dado embrulhado). */
+function acrescentarNota(blocos: BlocoConversa[], nota: string): void {
+  for (let i = blocos.length - 1; i >= 0; i--) {
+    const b = blocos[i];
+    if (b?.tipo === 'resultado') {
+      blocos[i] = { ...b, conteudo: b.conteudo + nota };
+      return;
+    }
+  }
 }
 
 /** Sinais de desperdício do loop; omitido quando não há nenhum. */
@@ -666,21 +695,29 @@ export class ExecutorService {
       usage: usageChamada,
       limiteAtingido: estado.limiteAtingido,
       ...comDiagnostico(estado),
+      ...(estado.extensoes ? { extensoes: estado.extensoes } : {}),
     });
 
     for (let turno = estado.turno + 1; ; turno++) {
       // Trava de segurança: com escolha "nenhuma" o modelo não chama
       // ferramentas, mas se insistir o loop não pode girar para sempre.
-      if (turno > limites.maxTurnos + 1) {
+      const efetivos = limitesEfetivos(limites, estado.extensoes ?? 0);
+      if (turno > efetivos.maxTurnos + 1) {
         estado.limiteAtingido ??= 'turnos';
         return fim('Não consegui concluir a resposta dentro dos limites desta execução.');
       }
       if (!estado.limiteAtingido) {
-        if (turno >= limites.maxTurnos) estado.limiteAtingido = 'turnos';
-        else if (estado.chamadasFeitas >= limites.maxChamadas) estado.limiteAtingido = 'chamadas';
-        else if (estado.usage.entrada + estado.usage.saida >= limites.orcamentoTokens) {
-          estado.limiteAtingido = 'tokens';
+        let motivo: LimiteAtingido | undefined;
+        if (turno >= efetivos.maxTurnos) motivo = 'turnos';
+        else if (estado.chamadasFeitas >= efetivos.maxChamadas) motivo = 'chamadas';
+        else if (estado.usage.entrada + estado.usage.saida >= efetivos.orcamentoTokens) motivo = 'tokens';
+        // Investigação que ainda está trazendo coisa nova ganha mais espaço
+        // (registrado); o caminho rápido do comando direto não estende.
+        if (motivo && !exec.primeiraChamada && podeEstender(estado)) {
+          estado.extensoes = (estado.extensoes ?? 0) + 1;
+          motivo = undefined;
         }
+        if (motivo) estado.limiteAtingido = motivo;
       }
       const direto = turno === 1 && estado.turno === 0 ? exec.primeiraChamada : undefined;
       const limiar = limiarCompactacao(estado.usage.cacheLeitura, limites.limiarCompactacao);
@@ -721,7 +758,8 @@ export class ExecutorService {
       // próximo turno responde.
       const cota = estado.limiteAtingido
         ? 0
-        : Math.max(0, limites.maxChamadas - estado.chamadasFeitas);
+        : Math.max(0, limitesEfetivos(limites, estado.extensoes ?? 0).maxChamadas - estado.chamadasFeitas);
+      const fontesAntes = fontes.size;
       const etapasTurno: string[] = [];
       const aguardando: AprovacaoPendente[] = [];
 
@@ -746,6 +784,13 @@ export class ExecutorService {
         };
         return { tipo: 'pausa', aprovacoes: estado.pendente.aguardando, estado, usage: usageChamada };
       }
+      // Progresso do turno: fonte nova ou alguma chamada inédita.
+      const inedita = r.chamadas.some(
+        (c) => (estado.repeticoes?.[assinaturaChamada(c.nome, c.entrada)] ?? 0) <= 1,
+      );
+      const houveProgresso = inedita || fontes.size > fontesAntes;
+      registrarProgresso(estado, houveProgresso);
+      if (!houveProgresso) acrescentarNota(blocos as BlocoConversa[], NOTA_SEM_PROGRESSO);
       estado.anteriores = etapasTurno.sort();
       estado.mensagens.push({ papel: 'user', blocos: blocos as BlocoConversa[] });
       // Checkpoint: turno completo gravado. Uma queda daqui em diante retoma do próximo.
@@ -791,6 +836,19 @@ export class ExecutorService {
       return original
         ? { tipo: 'resultado', idChamada: c.id, conteudo: original }
         : erro(c.id, `Não há resultado compactado com a referência "${ref}".`);
+    }
+    // Repetição: a mesma chamada que já falhou não roda de novo igual; a partir
+    // da 3ª idêntica, o resultado leva uma nota para o modelo reavaliar.
+    const assinatura = assinaturaChamada(c.nome, c.entrada);
+    const vezes = ((estado.repeticoes ??= {})[assinatura] ?? 0) + 1;
+    estado.repeticoes[assinatura] = vezes;
+    const falhaAnterior = estado.falhas?.[assinatura];
+    if (falhaAnterior) {
+      return erro(
+        c.id,
+        `Esta mesma chamada (mesma ferramenta e parâmetros) já falhou nesta execução: ${falhaAnterior} ` +
+          'Não repita igual: mude os parâmetros, use outra fonte ou siga sem ela.',
+      );
     }
     const chave = chaveEtapa(turno, indice, estado.retomadas);
     (estado.etapaPorChamada ??= {})[c.id] = chave;
@@ -1088,9 +1146,13 @@ export class ExecutorService {
       status: resultado.ok ? 'concluida' : 'falhou',
       ...(resultado.ok ? {} : { erro: resultado.erro }),
     });
-    if (!resultado.ok) return erro(c.id, resultado.erro);
+    if (!resultado.ok) {
+      (estado.falhas ??= {})[assinatura] = resultado.erro.slice(0, 300);
+      return erro(c.id, resultado.erro);
+    }
     usadas.add(c.nome);
     for (const f of resultado.fontes) fontes.set(chaveFonte(f), f);
-    return { tipo: 'resultado', idChamada: c.id, conteudo: embrulharResultado(c.nome, resultado.conteudo) };
+    const nota = vezes >= REPETICOES_PARA_NOTA ? notaRepeticao(vezes) : '';
+    return { tipo: 'resultado', idChamada: c.id, conteudo: embrulharResultado(c.nome, resultado.conteudo) + nota };
   }
 }

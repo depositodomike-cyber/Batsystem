@@ -93,7 +93,10 @@ describe('UsoEficienciaService.custosExecucao', () => {
         ]),
       },
       registroAuditoria: {
-        findFirst: jest.fn().mockResolvedValue({ detalhes: { diagnostico: [{ tipo: 'x' }] } }),
+        findMany: jest.fn().mockResolvedValue([
+          { evento: 'execucao.concluida', detalhes: { diagnostico: [{ tipo: 'x' }], extensoesDeLimite: 1 } },
+          { evento: 'execucao.estimada', detalhes: { chamadasPrevistas: 3, custoPrevistoUsd: 0.002 } },
+        ]),
       },
     };
     const s = new UsoEficienciaService(prisma as never);
@@ -110,5 +113,7 @@ describe('UsoEficienciaService.custosExecucao', () => {
     expect(r.ferramentas).toEqual({ chamadas: 3, falhas: 0, reaproveitadas: 1, repetidas: 1, delegacoes: 1 });
     expect(r.duracaoMs).toBe(2000);
     expect(r.diagnostico).toEqual([{ tipo: 'x' }]);
+    expect(r.extensoesDeLimite).toBe(1);
+    expect(r.estimativa).toEqual({ chamadasPrevistas: 3, custoPrevistoUsd: 0.002 });
   });
 });

@@ -170,6 +170,15 @@ export class DecisoesModeloService {
     return t;
   }
 
+  /** Custo médio (USD) das chamadas ok de uma fonte do usuário no período de retenção; nulo sem dados. */
+  async custoMedioPorChamada(empresaId: string, usuarioId: string, fonte: string): Promise<number | null> {
+    const r = await this.prisma.decisaoModeloIa.aggregate({
+      where: { empresaId, usuarioId, fonte, status: 'ok', custoEstimadoUsd: { not: null } },
+      _avg: { custoEstimadoUsd: true },
+    });
+    return r._avg.custoEstimadoUsd == null ? null : Number(r._avg.custoEstimadoUsd);
+  }
+
   /** Últimas decisões do usuário (para inspeção na interface/diagnóstico). */
   async recentes(empresaId: string, usuarioId: string, limite = 20) {
     const rows = await this.prisma.decisaoModeloIa.findMany({

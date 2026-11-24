@@ -255,6 +255,7 @@ describe('OrquestradorService.orquestrar', () => {
     expect(m.eventos.at(-1)).toMatchObject({ execucaoId: 'x1', mensagemId: 'm9', origem: 'vault' });
     expect(m.auditoria.registrar.mock.calls.map(([e]) => e.evento)).toEqual([
       'execucao.criada',
+      'execucao.estimada',
       'execucao.concluida',
     ]);
   });

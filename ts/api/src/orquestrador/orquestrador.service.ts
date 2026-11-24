@@ -465,6 +465,34 @@ export class OrquestradorService implements OnApplicationBootstrap {
     return plano;
   }
 
+  /**
+   * Estimativa da execução a partir do plano: chamadas de IA previstas (uma
+   * por etapa, mais a resposta) e o custo provável pelo custo médio que as
+   * chamadas do executor deste usuário tiveram nos últimos dias. Orienta a
+   * leitura do consumo (previsto × real no endpoint de custos); não limita nada.
+   */
+  private async registrarEstimativa(user: AuthenticatedUser, execucaoId: string, plano: Plano): Promise<void> {
+    try {
+      const chamadasPrevistas = plano.etapas.length + 1;
+      const medio = await this.decisoes?.custoMedioPorChamada(user.empresaId, user.id, 'orquestrador');
+      await this.auditoria.registrar({
+        empresaId: user.empresaId,
+        usuarioId: user.id,
+        execucaoId,
+        evento: 'execucao.estimada',
+        detalhes: {
+          etapas: plano.etapas.length,
+          ferramentas: plano.etapas.map((e) => e.ferramenta).filter(Boolean),
+          chamadasPrevistas,
+          custoPrevistoUsd: medio == null ? null : Number((medio * chamadasPrevistas).toFixed(6)),
+          base: medio == null ? 'sem histórico de custo' : 'custo médio das chamadas do executor (30 dias)',
+        } as Prisma.InputJsonValue,
+      });
+    } catch (err) {
+      this.logger.warn(`Falha ao estimar a execução ${execucaoId}: ${String(err)}`);
+    }
+  }
+
   /** Planeja, revisa o plano se houver escrita, grava e emite. Soma os tokens. */
   private async planejarExecucao(
     user: AuthenticatedUser,
@@ -496,6 +524,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
       },
     });
     emitir({ type: 'plano', plano });
+    await this.registrarEstimativa(user, execucaoId, plano);
     return plano;
   }
 
@@ -1027,6 +1056,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
           custoEstimadoUsd: medidos.custoEstimadoUsd == null ? null : Number(medidos.custoEstimadoUsd),
         },
         ...(r.diagnostico ? { diagnostico: r.diagnostico } : {}),
+        ...(r.extensoes ? { extensoesDeLimite: r.extensoes } : {}),
       } as unknown as Prisma.InputJsonValue,
     });
     emitir({

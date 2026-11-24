@@ -203,13 +203,21 @@ export class UsoEficienciaService {
         where: { execucaoId },
         select: { ferramenta: true, entrada: true, status: true, reaproveitada: true },
       }),
-      this.prisma.registroAuditoria.findFirst({
-        where: { execucaoId, evento: 'execucao.concluida' },
+      this.prisma.registroAuditoria.findMany({
+        where: { execucaoId, evento: { in: ['execucao.concluida', 'execucao.estimada'] } },
         orderBy: { criadoEm: 'desc' },
-        select: { detalhes: true },
+        select: { evento: true, detalhes: true },
       }),
     ]);
-    const detalhes = (auditoria?.detalhes ?? null) as { diagnostico?: unknown } | null;
+    const lista = Array.isArray(auditoria) ? auditoria : [];
+    const detalhes = (lista.find((a) => a.evento === 'execucao.concluida')?.detalhes ?? null) as {
+      diagnostico?: unknown;
+      extensoesDeLimite?: number;
+    } | null;
+    const estimativa = (lista.find((a) => a.evento === 'execucao.estimada')?.detalhes ?? null) as {
+      chamadasPrevistas?: number;
+      custoPrevistoUsd?: number | null;
+    } | null;
 
     return {
       execucaoId,
@@ -234,6 +242,13 @@ export class UsoEficienciaService {
         ? execucao.concluidaEm.getTime() - execucao.criadoEm.getTime()
         : null,
       diagnostico: detalhes?.diagnostico ?? null,
+      extensoesDeLimite: detalhes?.extensoesDeLimite ?? 0,
+      estimativa: estimativa
+        ? {
+            chamadasPrevistas: estimativa.chamadasPrevistas ?? null,
+            custoPrevistoUsd: estimativa.custoPrevistoUsd ?? null,
+          }
+        : null,
       observacao:
         'A decisão de rota (direta × plano) acontece antes de a execução existir e aparece como fonte "orquestrador-rota" fora desta composição.',
     };

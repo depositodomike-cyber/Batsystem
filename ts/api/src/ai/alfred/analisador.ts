@@ -19,6 +19,12 @@ export interface EntradaAnalise {
   /** Ferramentas cujos RESULTADOS já estão no histórico enviado. */
   resultadosDeFerramentas: string[];
   precisaWeb: boolean;
+  /**
+   * Tokens (estimados) das DEFINIÇÕES de ferramentas que vão no request. Elas
+   * ocupam a janela como qualquer texto; sem isto, a checagem de janela do
+   * Alfred subestimava o contexto de quem usa ferramentas.
+   */
+  tokensFerramentas?: number;
 }
 
 /** Origens triviais: respostas de uma palavra ou um título. */
@@ -120,7 +126,7 @@ export function analisarTarefa(entrada: EntradaAnalise): AnaliseTarefa {
   const e = { ...entrada, fonte: familiaDaFonte(entrada.fonte) };
   const corpo = e.textos.join('\n');
   const tudo = `${e.system}\n${corpo}`;
-  const entradaEstimada = Math.ceil(tudo.length / 4);
+  const entradaEstimada = Math.ceil(tudo.length / 4) + Math.max(0, e.tokensFerramentas ?? 0);
   const motivosComplexidade: string[] = [];
 
   // ---- complexidade ----

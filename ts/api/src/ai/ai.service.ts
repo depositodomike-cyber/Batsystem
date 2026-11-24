@@ -817,6 +817,8 @@ ${PLATFORM_FRAMING}`;
         // Com escolha "nenhuma" o modelo não chama ferramentas neste turno.
         ferramentas: p.escolha === 'nenhuma' ? [] : p.ferramentas.map((f) => f.nome),
         precisaWeb: false,
+        // As definições vão no request mesmo com escolha "nenhuma": ocupam a janela.
+        tokensFerramentas: Math.ceil(JSON.stringify(p.ferramentas).length / 4),
       }),
     });
     const a = await this.comFailover(c, (candidato) =>
@@ -860,7 +862,8 @@ function textosDasMensagens(mensagens: MensagemComFerramentas[]): {
   }
   for (const m of mensagens) {
     for (const b of m.blocos) {
-      if (b.tipo === 'texto') textos.push(b.texto);
+      if (b.tipo === 'chamada') textos.push(JSON.stringify(b.entrada));
+      else if (b.tipo === 'texto') textos.push(b.texto);
       else if (b.tipo === 'resultado') {
         textos.push(b.conteudo);
         resultados.push(nomePorId.get(b.idChamada) ?? 'desconhecida');

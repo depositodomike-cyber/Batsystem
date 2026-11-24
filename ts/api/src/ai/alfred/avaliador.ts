@@ -25,7 +25,7 @@ export interface ResultadoAvaliacao<T> {
 }
 
 /** Por que um modelo NÃO serve para a tarefa (ou null se serve). */
-function inadequacao(a: AnaliseTarefa, m: MetaModelo): string | null {
+export function inadequacao(a: AnaliseTarefa, m: MetaModelo): string | null {
   if (m.nivel !== DESCONHECIDO && m.nivel < a.complexidade) {
     return `capacidade ${m.nivel} < exigida ${a.complexidade}`;
   }

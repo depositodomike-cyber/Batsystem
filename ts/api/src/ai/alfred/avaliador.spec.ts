@@ -119,3 +119,29 @@ describe('ordenarGratuitos (Alfred Free)', () => {
     expect(r.incluidos).toHaveLength(0);
   });
 });
+
+describe('janela de contexto com as definições de ferramentas', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { analisarTarefa } = require('./analisador') as typeof import('./analisador');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { inadequacao } = require('./avaliador') as typeof import('./avaliador');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { metaDoModelo } = require('./catalogo-modelos') as typeof import('./catalogo-modelos');
+
+  it('um modelo de 200k deixa de servir quando as definições estouram a janela', () => {
+    const entrada = {
+      fonte: 'orquestrador',
+      system: 's',
+      textos: ['x'.repeat(4 * 197_000)],
+      maxTokens: 3000,
+      diretrizesAplicadas: false,
+      ferramentas: ['buscar_memoria'],
+      resultadosDeFerramentas: [],
+      precisaWeb: false,
+    };
+    // Só a janela importa aqui: um modelo de 200k com nível suficiente.
+    const haiku = { ...metaDoModelo('anthropic', 'claude-haiku-4-5'), nivel: 4 as const };
+    expect(inadequacao(analisarTarefa(entrada), haiku)).toBeNull();
+    expect(inadequacao(analisarTarefa({ ...entrada, tokensFerramentas: 4000 }), haiku)).toMatch(/contexto/i);
+  });
+});

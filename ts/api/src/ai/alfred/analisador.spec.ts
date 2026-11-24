@@ -79,3 +79,16 @@ describe('analisarTarefa (determinístico, sem LLM)', () => {
     });
   });
 });
+
+describe('tamanho real do contexto (integração com a eficiência)', () => {
+  it('as definições de ferramentas entram na entrada estimada', () => {
+    const sem = analisarTarefa(base).entradaEstimada;
+    expect(analisarTarefa({ ...base, tokensFerramentas: 5000 }).entradaEstimada).toBe(sem + 5000);
+  });
+
+  it('contexto que só fica longo com as definições sobe a complexidade', () => {
+    const longo = { ...base, fonte: 'orquestrador', ferramentas: ['buscar_memoria'], textos: ['x'.repeat(4 * 58_000)] };
+    expect(analisarTarefa(longo).complexidade).toBe(3);
+    expect(analisarTarefa({ ...longo, tokensFerramentas: 5000 }).complexidade).toBe(4);
+  });
+});

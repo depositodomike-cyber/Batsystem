@@ -182,3 +182,28 @@ describe('vocabulário — corrige o ditado contra o inventário', () => {
     expect(interpretarComando('usar o excel para calcular a margem')).toBeNull();
   });
 });
+
+describe('interpretarComando — tocar uma música no Spotify', () => {
+  it.each([
+    ['Oracle, tocar forget her no spotify', 'forget her', 'faixa', true],
+    ['toca Coldplay Yellow', 'coldplay yellow', 'faixa', false],
+    ['toca a música Forget Her', 'forget her', 'faixa', false],
+    ['toca a playlist lofi para focar no spotify', 'lofi para focar', 'playlist', true],
+    ['quero ouvir Jeff Buckley', 'jeff buckley', 'faixa', false],
+    ['coloca Legião Urbana no Spotify', 'legiao urbana', 'faixa', true],
+  ])('"%s" → spotify "%s"', (frase, busca, item, explicito) => {
+    expect(interpretarComando(frase)).toEqual({ tipo: 'spotify', busca, item, explicito });
+  });
+
+  it.each(['tocar música', 'toca no spotify', 'toca o spotify', 'play'])('"%s" continua tocar/pausar', (frase) => {
+    expect(interpretarComando(frase)).toEqual({ tipo: 'midia', acao: 'tocar_pausar' });
+  });
+
+  it.each(['coloca o volume no máximo', 'toca alguma coisa', 'toca violão?', 'tocar algo'])('"%s" não é música no Spotify', (frase) => {
+    expect(interpretarComando(frase)?.tipo).not.toBe('spotify');
+  });
+
+  it('não engole "coloca X e Y lado a lado"', () => {
+    expect(interpretarComando('coloca o figma e o chrome lado a lado')).toMatchObject({ tipo: 'janelas', layout: 'lado_a_lado' });
+  });
+});

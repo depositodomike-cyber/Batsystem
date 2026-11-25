@@ -11,6 +11,12 @@ export type Intencao =
   | { tipo: 'midia'; acao: 'tocar_pausar' | 'proxima' | 'anterior' | 'parar' | 'volume_mais' | 'volume_menos' | 'mudo' }
   | { tipo: 'energia'; acao: 'desligar' | 'reiniciar' | 'bloquear' | 'encerrar_sessao' }
   | { tipo: 'janelas'; layout: 'maximizar' | 'restaurar' | 'minimizar_outras' | 'lado_a_lado'; alvos: string[] }
+  /**
+   * "tocar Forget Her no Spotify": busca e toca no Spotify (conector, não o
+   * computador). `explicito` = a pessoa falou "no Spotify"; sem isso só vale
+   * se o Spotify estiver conectado (decidido em comandos.service).
+   */
+  | { tipo: 'spotify'; busca: string; item: 'faixa' | 'playlist'; explicito: boolean }
   /** Pedido de arquivo/documento: vai para o planejador, com as ferramentas desktop. */
   | { tipo: 'arquivos' };
 
@@ -63,7 +69,7 @@ export function interpretarComando(textoBruto: string): Intencao | null {
   if (!pareceComando(t)) return null;
 
   // ---------------- mídia (frases curtas, sem alvo)
-  if (/^(toca|tocar|toque|play|continua|continuar|retoma|retomar|solta|soltar)( a| o)?( musica| som| playlist| spotify)?$/.test(t)) return { tipo: 'midia', acao: 'tocar_pausar' };
+  if (/^(toca|tocar|toque|play|continua|continuar|retoma|retomar|solta|soltar)( a| o| no)?( musica| som| playlist| spotify)?$/.test(t)) return { tipo: 'midia', acao: 'tocar_pausar' };
   if (/^(pausa|pausar|pause|para a musica|parar a musica|pare a musica)( a musica| o som)?$/.test(t)) return { tipo: 'midia', acao: 'tocar_pausar' };
   if (/^(proxima|pula|pular|pule|avanca|avancar|avance|next)( a)?( musica| faixa)?$/.test(t) || /^(proxima|outra) musica$/.test(t)) return { tipo: 'midia', acao: 'proxima' };
   if (/^(anterior|volta|voltar|volte|previous)( musica| faixa| a musica)?$/.test(t) || /^musica anterior$/.test(t)) return { tipo: 'midia', acao: 'anterior' };
@@ -94,6 +100,10 @@ export function interpretarComando(textoBruto: string): Intencao | null {
   const restaura = t.match(/^(restaura|restaurar|restaure|traz de volta|trazer de volta)\s+(.+)$/);
   if (restaura) return { tipo: 'janelas', layout: 'restaurar', alvos: [semArtigos(restaura[2])] };
   if (/^(organiza|organizar|organize)( as| minhas)? janelas$/.test(t)) return { tipo: 'arquivos' };
+
+  // ---------------- Spotify: "tocar <nome> (no spotify)"
+  const spotify = musicaNoSpotify(t);
+  if (spotify) return spotify;
 
   // ---------------- arquivos/documentos → planejador com desktop
   if (/^(abr\w*|procur\w*|encontr\w*|ach\w*|localiz\w*|busc\w*|mostr\w*)\s+(.*\b)?(arquivo|documento|planilha|apresentacao|pdf|proposta|pasta|ultimo documento|relatorio)s?\b/.test(t)) {
@@ -126,6 +136,29 @@ export function interpretarComando(textoBruto: string): Intencao | null {
     return { tipo: 'app', operacao, alvo, explicito };
   }
   return null;
+}
+
+// "toca/ouvir X" valem sozinhos; "põe/coloca/bota X" só com "no Spotify"
+// ("coloca o volume no máximo" não é música).
+const VERBO_TOCAR = /^(toca|tocar|toque|ouvir|ouve|escutar|escuta|play)\s+/;
+const VERBO_POR = /^(poe|por|ponha|coloca|colocar|coloque|bota|botar|bote)\s+/;
+const NO_SPOTIFY = /\s+(no|pelo|do|via)\s+spotify$/;
+const GENERICO = /^(algo|alguma coisa|qualquer coisa|uma musica|alguma musica|musica|som|spotify)$/;
+
+function musicaNoSpotify(t: string): Intencao | null {
+  const explicito = NO_SPOTIFY.test(t);
+  const verbo = t.match(VERBO_TOCAR) ?? (explicito ? t.match(VERBO_POR) : null);
+  if (!verbo) return null;
+  // O espaço na frente pega também "toca no spotify" (sem nome → não é busca).
+  let resto = ` ${t.slice(verbo[0].length)}`.replace(NO_SPOTIFY, '').trim();
+  let item: 'faixa' | 'playlist' = 'faixa';
+  const prefixo = resto.match(/^(a |uma )?(musica|cancao|faixa|playlist|lista)( de| do| da)?\s+/);
+  if (prefixo) {
+    if (/playlist|lista/.test(prefixo[2])) item = 'playlist';
+    resto = resto.slice(prefixo[0].length).trim();
+  }
+  if (!resto || GENERICO.test(resto)) return null;
+  return { tipo: 'spotify', busca: resto, item, explicito };
 }
 
 /**
@@ -175,6 +208,8 @@ export function chamadaDoComando(i: Intencao): { nome: string; entrada: Record<s
       return { nome: 'desktop_energia', entrada: { acao: i.acao } };
     case 'janelas':
       return { nome: 'desktop_organizar_janelas', entrada: { layout: i.layout, aplicativos: i.alvos } };
+    case 'spotify':
+      return { nome: 'spotify_tocar', entrada: { busca: i.busca, tipo: i.item } };
     default:
       return null;
   }

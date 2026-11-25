@@ -40,6 +40,8 @@ import { ReconhecimentoGravado } from "@/utils/ditadoGravado";
 // ----------------------------------------------------------------------
 
 const ACEITA_ANEXO = ".txt,.md,.csv,.json,.log,.markdown,text/*";
+/** Pedido dito depois da palavra de ativação: fica visível este tanto antes de ir. */
+const ESPERA_ENVIO_VOZ_MS = 2000;
 
 // Tipo mínimo da Web Speech API (não faz parte do lib DOM padrão).
 type SpeechResult = ArrayLike<{ transcript: string }> & { isFinal: boolean };
@@ -114,6 +116,12 @@ export function PromptBar() {
   // Outras transcrições do último ditado: o servidor escolhe a que forma um
   // comando com um app que existe no computador ("firma" × "figma").
   const alternativasRef = useRef<string[]>([]);
+  // Envio adiado do pedido falado (2 s para ver o que foi entendido e cancelar).
+  const [envioPendente, setEnvioPendente] = useState(false);
+  const envioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Os handlers do ditado e o timer guardam a versão de `enviar` da hora em
+  // que foram criados; o ref aponta sempre para a atual.
+  const enviarRef = useRef<(texto?: string, origem?: OrigemPedido) => Promise<void>>(async () => undefined);
 
   // --- Ativação por voz (Configurações › Voz) ---
   const [escuta, setEscuta] = useState(getEscutaAtiva);
@@ -152,6 +160,7 @@ export function PromptBar() {
     return () => {
       if (statusTimer.current) clearTimeout(statusTimer.current);
       if (ditadoLimiteRef.current) clearTimeout(ditadoLimiteRef.current);
+      if (envioTimerRef.current) clearTimeout(envioTimerRef.current);
       recognitionRef.current?.stop();
     };
   }, []);
@@ -163,6 +172,35 @@ export function PromptBar() {
       statusTimer.current = setTimeout(() => setStatus({ msg: "", cls: "" }), 4000);
     }
   };
+
+  /** Mostra o pedido falado e envia depois de ESPERA_ENVIO_VOZ_MS, se não cancelarem. */
+  const agendarEnvioVoz = (texto: string) => {
+    if (envioTimerRef.current) clearTimeout(envioTimerRef.current);
+    setValue(texto);
+    setEnvioPendente(true);
+    envioTimerRef.current = setTimeout(() => {
+      envioTimerRef.current = null;
+      setEnvioPendente(false);
+      // Veio da palavra de ativação: o servidor trata ações no computador
+      // com mais cautela (SR-06b), porque áudio de terceiros também ativa.
+      void enviarRef.current(texto, "voz_ativacao");
+    }, ESPERA_ENVIO_VOZ_MS);
+  };
+
+  /** Cancela o envio adiado; o texto fica na barra para editar. */
+  const cancelarEnvioVoz = (aviso = true) => {
+    if (!envioTimerRef.current) return;
+    clearTimeout(envioTimerRef.current);
+    envioTimerRef.current = null;
+    setEnvioPendente(false);
+    if (aviso) flashStatus("Envio cancelado. Edite e aperte Enter para enviar.", "", true);
+  };
+
+  useHotkeys("esc", () => cancelarEnvioVoz(), {
+    enabled: envioPendente,
+    enableOnFormTags: true,
+    preventDefault: true,
+  });
 
   const limparAnexo = () => {
     setArquivo(null);
@@ -254,9 +292,7 @@ export function PromptBar() {
         ditadoPorPalavraRef.current = false;
         const texto = ditadoTextoRef.current.trim();
         ditadoTextoRef.current = "";
-        // Veio da palavra de ativação: o servidor trata ações no computador
-        // com mais cautela (SR-06b), porque áudio de terceiros também ativa.
-        if (texto) void enviar(texto, "voz_ativacao");
+        if (texto) agendarEnvioVoz(texto);
         else flashStatus("Não ouvi a pergunta. Diga a palavra de novo.", "", true);
       }
     };
@@ -275,12 +311,23 @@ export function PromptBar() {
     }
   };
 
+  // Abaixo de `lg` o header esconde a barra por CSS (o componente continua
+  // montado): aí a escuta desliga, em vez de ouvir sem ninguém ver o ditado.
+  const [barraVisivel, setBarraVisivel] = useState(true);
+  useEffect(() => {
+    const checar = () => setBarraVisivel(inputRef.current?.offsetParent != null);
+    checar();
+    window.addEventListener("resize", checar);
+    return () => window.removeEventListener("resize", checar);
+  }, []);
+
   const wake = useWakeWord({
-    ativo: escuta,
-    // Pausa enquanto o ditado do navegador usa o microfone. Continua ativa
-    // durante a busca para "Oracle, pare tudo" funcionar no meio de uma
-    // execução (GB-03); outros pedidos ditados nessa hora são ignorados.
-    pausado: listening,
+    ativo: escuta && barraVisivel,
+    // Pausa enquanto o ditado do navegador usa o microfone e enquanto o
+    // pedido falado espera os 2 s. Continua ativa durante a busca para
+    // "Oracle, pare tudo" funcionar no meio de uma execução (GB-03) — exceto
+    // enquanto o próprio Oracle fala a resposta (useWakeWord fica surdo).
+    pausado: listening || envioPendente,
     onDetect: () => {
       if (recognitionRef.current) return;
       bipe();
@@ -302,6 +349,8 @@ export function PromptBar() {
   // A conversa em si (e o follow-up) vive no contexto do assistente; aqui só
   // coletamos a pergunta e refletimos o resultado na linha de status da barra.
   const enviar = async (textoDitado?: string, origemDitado?: OrigemPedido) => {
+    // Enter/clique durante a espera: envia já (sem esperar o timer).
+    cancelarEnvioVoz(false);
     const texto = (textoDitado ?? value).trim();
     // "Oracle, pare tudo" passa ANTES do bloqueio de `loading` (GB-03): é
     // justamente durante uma execução que a pessoa precisa parar.
@@ -389,6 +438,7 @@ export function PromptBar() {
       true,
     );
   };
+  enviarRef.current = enviar;
 
   return (
     <div className="relative w-full">
@@ -454,6 +504,8 @@ export function PromptBar() {
             value={value}
             placeholder={t("chrome.promptPlaceholder")}
             onChange={(e) => {
+              // Digitar durante a espera = a pessoa quer corrigir: não envia sozinho.
+              cancelarEnvioVoz(false);
               textoPorVozRef.current = false;
               setValue(e.target.value);
             }}
@@ -480,7 +532,29 @@ export function PromptBar() {
       {/* Chip do anexo e linha de status, empilhados abaixo da barra. Antes o
           chip ficava em -top-8, dentro de um header sticky de 65px — ou seja,
           acima do viewport e nunca visível. */}
-      {(arquivo || status.msg) && (
+      {/* Pedido falado aguardando envio: dá para ver o que foi entendido e cancelar. */}
+      {envioPendente && (
+        <div className="dark:border-dark-500 dark:bg-dark-700 absolute top-full left-0 z-10 mt-1 flex max-w-full items-center gap-2 overflow-hidden rounded-md border border-gray-200 bg-white px-2 py-1 shadow-sm">
+          <span className="text-primary-600 dark:text-primary-400 text-tiny">
+            Enviando em 2s · Esc cancela
+          </span>
+          <button
+            type="button"
+            onClick={() => cancelarEnvioVoz()}
+            className="dark:text-dark-200 text-tiny font-medium text-gray-600 underline hover:text-red-500"
+          >
+            Cancelar
+          </button>
+          <span
+            aria-hidden
+            className="bg-primary-500 absolute bottom-0 left-0 h-0.5 w-full origin-left"
+            style={{ animation: `oracle-contagem ${ESPERA_ENVIO_VOZ_MS}ms linear forwards` }}
+          />
+          <style>{"@keyframes oracle-contagem { from { transform: scaleX(1) } to { transform: scaleX(0) } }"}</style>
+        </div>
+      )}
+
+      {!envioPendente && (arquivo || status.msg) && (
         <div className="absolute top-full left-0 mt-1 flex max-w-full flex-col items-start gap-1">
           {arquivo && (
             <div className="dark:border-dark-500 dark:bg-dark-700 flex max-w-full items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2 py-1 shadow-sm">

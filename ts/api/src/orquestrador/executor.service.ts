@@ -353,6 +353,23 @@ function chaveFonte(f: Fonte): string {
   return typeof f === 'string' ? f.toLowerCase() : f.url;
 }
 
+/**
+ * Texto para a pessoa a partir do resultado do comando direto: sem o
+ * envelope `<resultado>` e sem as instruções que a ferramenta escreve para
+ * o modelo ("Explique isso ao usuário…").
+ */
+export function respostaDoComandoDireto(bloco: BlocoConversa | null): string {
+  if (!bloco || bloco.tipo !== 'resultado') return 'Pronto.';
+  const texto = bloco.conteudo
+    .replace(/^<resultado ferramenta="[^"]*">\n?/, '')
+    .replace(/\n?<\/resultado>$/, '')
+    .replace(/\s*Explique isso ao usu[aá]rio[^.]*\.?/gi, '')
+    .replace(/\s*Pe[cç]a outro nome ao usu[aá]rio\.?/gi, ' Tente dizer o nome de outro jeito.')
+    .trim();
+  if (!texto) return bloco.erro ? 'Não consegui executar o comando.' : 'Pronto.';
+  return bloco.erro ? `Não consegui: ${texto}` : texto;
+}
+
 const erro = (idChamada: string, conteudo: string): BlocoConversa => ({
   tipo: 'resultado',
   idChamada,
@@ -783,6 +800,14 @@ export class ExecutorService {
           etapasTurno,
         };
         return { tipo: 'pausa', aprovacoes: estado.pendente.aguardando, estado, usage: usageChamada };
+      }
+      // Comando direto ("abrir Figma", "tocar X no Spotify"): a resposta é o
+      // próprio resultado da ferramenta. Sem segundo turno de IA — o comando
+      // funciona mesmo com o modelo fora do ar (ex.: Alfred Free sem gratuito).
+      if (direto) {
+        estado.turno = turno;
+        estado.mensagens.push({ papel: 'user', blocos: blocos as BlocoConversa[] });
+        return fim(respostaDoComandoDireto(blocos[0] as BlocoConversa | null));
       }
       // Progresso do turno: fonte nova ou alguma chamada inédita.
       const inedita = r.chamadas.some(

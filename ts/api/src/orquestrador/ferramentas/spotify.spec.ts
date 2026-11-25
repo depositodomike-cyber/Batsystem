@@ -110,3 +110,30 @@ describe('ferramentas do Spotify', () => {
     expect(escolherItem([playlist], 'faixa')).toBeUndefined();
   });
 });
+
+describe('escolherItem — a faixa mais parecida com o que foi dito', () => {
+  const f = (nome: string, artista: string) => ({ uri: `spotify:track:${nome}`, tipo: 'faixa' as const, nome, artista, capa: null });
+  const forget = f('Forget', 'Xavier Rudd');
+  const forgetHer = f('Forget Her', 'Jeff Buckley');
+  const outra = f('Lover, You Should Have Come Over', 'Jeff Buckley');
+
+  it('pula o primeiro resultado quando outro bate com o nome', () => {
+    expect(escolherItem([forget, outra, forgetHer], 'faixa', 'forget her')).toBe(forgetHer);
+  });
+
+  it('nome + artista também conta', () => {
+    expect(escolherItem([forget, forgetHer], 'faixa', 'forget her jeff buckley')).toBe(forgetHer);
+  });
+
+  it('empate ou sem busca: fica a ordem do Spotify', () => {
+    expect(escolherItem([forgetHer, forget], 'faixa')).toBe(forgetHer);
+    const a = f('Yellow', 'Coldplay');
+    const b = f('Yellow', 'Coldplay (Live)');
+    expect(escolherItem([a, b], 'faixa', 'yellow')).toBe(a);
+  });
+
+  it('respeita o tipo pedido', () => {
+    const lista = { ...forgetHer, uri: 'spotify:playlist:x', tipo: 'playlist' as const };
+    expect(escolherItem([forgetHer, lista], 'playlist', 'forget her')).toBe(lista);
+  });
+});

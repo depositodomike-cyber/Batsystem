@@ -167,6 +167,7 @@ export class AudioController {
         audio.buffer,
         audio.originalname || 'ditado.webm',
         lingua,
+        { ditado: true },
       );
       return { texto };
     } catch (err) {

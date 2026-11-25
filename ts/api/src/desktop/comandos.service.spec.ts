@@ -92,3 +92,36 @@ describe('ComandosDesktopService.interpretar', () => {
     expect(r).toEqual({ acao: 'responder', resposta: expect.stringContaining('Você quis dizer') });
   });
 });
+
+describe('ComandosDesktopService.interpretar — Spotify', () => {
+  const comSpotify = (conectado: boolean) => {
+    const prisma = { dispositivoDesktop: { findFirst: jest.fn().mockResolvedValue(null) } };
+    const politicas = {
+      obter: jest.fn().mockResolvedValue({
+        versao: 1, permissoes: {}, confirmar: [], apps: [], observaveis: [], diretorios: [], dominios: [], apelidos: {},
+      }),
+    };
+    const gateway = { indisponibilidade: jest.fn().mockResolvedValue('sem computador') };
+    const oauth = { escoposConcedidos: jest.fn().mockResolvedValue(conectado ? 'user-modify-playback-state' : null) };
+    return new ComandosDesktopService(prisma as never, gateway as never, politicas as never, oauth as never);
+  };
+
+  it('conectado: toca direto pelo Spotify, mesmo sem computador conectado', async () => {
+    const r = await comSpotify(true).interpretar(USER, 'Oracle, tocar forget her no spotify', [], 'voz_ativacao');
+    expect(r).toEqual({
+      acao: 'executar',
+      texto: 'Oracle, tocar forget her no spotify',
+      entendido: 'tocar "forget her" no Spotify',
+      chamada: { nome: 'spotify_tocar', entrada: { busca: 'forget her', tipo: 'faixa' } },
+    });
+  });
+
+  it('pediu "no Spotify" sem conector: responde como conectar', async () => {
+    const r = await comSpotify(false).interpretar(USER, 'toca forget her no spotify');
+    expect(r).toEqual({ acao: 'responder', resposta: expect.stringContaining('Spotify ainda não está conectado') });
+  });
+
+  it('sem "no Spotify" e sem conector: não é comando', async () => {
+    expect(await comSpotify(false).interpretar(USER, 'toca a campainha')).toBeNull();
+  });
+});

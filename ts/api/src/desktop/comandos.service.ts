@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
+import { OauthProviderService } from '@/conectores/oauth-provider.service';
 import type { AuthenticatedUser } from '@/auth/jwt.strategy';
 import { GatewayDesktopService } from './gateway.service';
 import { chamadaDoComando, melhorComando, type Intencao } from './intencao';
@@ -70,7 +71,17 @@ export class ComandosDesktopService {
     private readonly prisma: PrismaService,
     private readonly gateway: GatewayDesktopService,
     private readonly politicas: PoliticaDesktopService,
+    @Optional() private readonly oauth?: OauthProviderService,
   ) {}
+
+  /** O Spotify desta pessoa está conectado? (sem chamar o Spotify) */
+  private async spotifyConectado(user: AuthenticatedUser): Promise<boolean> {
+    try {
+      return (await this.oauth?.escoposConcedidos(user.empresaId, user.id, 'spotify', 'musica')) != null;
+    } catch {
+      return false; // provedor não configurado neste servidor
+    }
+  }
 
   private async contexto(user: AuthenticatedUser) {
     const politica = await this.politicas.obter(user.empresaId, user.id);
@@ -104,6 +115,20 @@ export class ComandosDesktopService {
     if (!melhor) return null;
     const { intencao } = melhor;
     if (intencao.tipo === 'arquivos') return { acao: 'planejar' };
+
+    // Spotify é conector (Web API), não o computador: sem agente/inventário.
+    if (intencao.tipo === 'spotify') {
+      const entendido = this.descrever(intencao, []);
+      if (!(await this.spotifyConectado(user))) {
+        // Sem "no Spotify" ("toca a campainha") e sem conector: não é comando.
+        if (!intencao.explicito) return null;
+        return {
+          acao: 'responder',
+          resposta: `Entendi: **${entendido}**. Mas o Spotify ainda não está conectado: conecte em Configurações → Trilha do bom dia.`,
+        };
+      }
+      return { acao: 'executar', texto: melhor.texto, entendido, chamada: chamadaDoComando(intencao)! };
+    }
 
     // Alvos de app: corrige o nome contra o inventário (ou o catálogo).
     const alvos = intencao.tipo === 'app' ? [intencao.alvo] : intencao.tipo === 'janelas' ? intencao.alvos : [];
@@ -168,6 +193,8 @@ export class ComandosDesktopService {
         return ENERGIA[i.acao];
       case 'url':
         return `abrir ${i.rotulo}`;
+      case 'spotify':
+        return `tocar ${i.item === 'playlist' ? 'a playlist ' : ''}"${i.busca}" no Spotify`;
       default:
         return 'executar o comando';
     }

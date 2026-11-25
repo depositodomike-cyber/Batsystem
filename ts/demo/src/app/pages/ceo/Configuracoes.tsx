@@ -10,7 +10,13 @@ import { Button, Spinner } from "@/components/ui";
 import { getCurrentProduct } from "@/app/navigation/ceoOs";
 import {
   getEscutaAtiva,
+  getMotorTranscricao,
   getMotorVoz,
+  getSensibilidadeEscuta,
+  setMotorTranscricao,
+  setSensibilidadeEscuta,
+  type MotorTranscricao,
+  type SensibilidadeEscuta,
   getTtsAtivo,
   getVozNeural,
   getVozNome,
@@ -63,6 +69,7 @@ import {
 } from "@/app/pages/prototypes/contas/model/context";
 import { isFeatureTemporarilyDisabled } from "@/app/data/temporarilyDisabledFeatures";
 import { isOracleModuleVisible } from "@/configs/oracleModules";
+import { ehDesktop } from "@/utils/desktop";
 
 // ----------------------------------------------------------------------
 // Configurações — o contexto ÚNICO de configuração da plataforma.
@@ -475,6 +482,8 @@ function EscolhaDeVoz() {
 function VozSection() {
   const [tts, setTts] = useState(getTtsAtivo);
   const [escuta, setEscuta] = useState(getEscutaAtiva);
+  const [sensibilidade, setSensibilidade] = useState(getSensibilidadeEscuta);
+  const [transcricao, setTranscricao] = useState(getMotorTranscricao);
 
   return (
     <SectionCard
@@ -484,17 +493,57 @@ function VozSection() {
       <div className="dark:divide-dark-500 divide-y divide-gray-100">
         <ToggleRow
           nome={`Ativação por voz (“${WAKE_WORD.rotulo}”)`}
-          descricao={`Diga só “${WAKE_WORD.rotulo}”, espere o bipe e faça a pergunta: o Oracle envia sozinho quando você parar de falar e fecha o microfone do ditado até ouvir a palavra de novo. A palavra é detectada no seu computador — o áudio só vai para o reconhecimento de fala do navegador depois dela.`}
+          descricao={`Diga só “${WAKE_WORD.rotulo}”, espere o bipe e faça a pergunta. Quando você parar de falar, o Oracle mostra o que entendeu e envia em 2 segundos (Esc cancela). A palavra é detectada no seu computador e não é ouvida enquanto o próprio Oracle está falando.`}
           checked={escuta}
           onChange={(v) => {
             setEscuta(v);
             setEscutaAtiva(v);
           }}
         />
+        {escuta && (
+          <div className="py-3">
+            <Select
+              label="Sensibilidade da palavra"
+              value={sensibilidade}
+              onChange={(e) => {
+                const s = e.target.value as SensibilidadeEscuta;
+                setSensibilidade(s);
+                setSensibilidadeEscuta(s);
+              }}
+              data={[
+                { label: "Baixa: só aciona com a palavra bem clara (menos ativações sozinhas)", value: "baixa" },
+                { label: "Média (recomendada)", value: "media" },
+                { label: "Alta: aciona mais fácil (pode ativar sozinho com música ou conversa)", value: "alta" },
+              ]}
+            />
+          </div>
+        )}
+        {ehDesktop() && (
+          <div className="py-3">
+            <Select
+              label="Transcrição do ditado"
+              value={transcricao}
+              onChange={(e) => {
+                const m = e.target.value as MotorTranscricao;
+                setTranscricao(m);
+                setMotorTranscricao(m);
+              }}
+              data={[
+                { label: "Local (Whisper neste computador) · grátis, o áudio não sai daqui", value: "local" },
+                { label: "OpenAI (nuvem) · entende melhor nomes em inglês", value: "openai" },
+              ]}
+              description={
+                transcricao === "openai"
+                  ? "O áudio do ditado vai para a OpenAI e usa a chave OpenAI da empresa (custa centavos por uso). Sem internet ou sem chave, usa o Whisper local."
+                  : "Nomes de músicas e artistas em inglês podem sair errados. Se isso acontecer com frequência, troque para OpenAI."
+              }
+            />
+          </div>
+        )}
         {MOSTRAR_RESPOSTA_FALADA && (
           <ToggleRow
             nome="Resposta falada"
-            descricao="Quando a pergunta é feita por voz, o Oracle lê a resposta em voz alta (um resumo das respostas longas). Para interromper, diga a palavra de ativação, clique no microfone ou feche a resposta."
+            descricao="Quando a pergunta é feita por voz, o Oracle lê a resposta em voz alta (um resumo das respostas longas). Para interromper, clique no microfone ou feche a resposta."
             checked={tts}
             onChange={(v) => {
               setTts(v);

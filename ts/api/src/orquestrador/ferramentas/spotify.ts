@@ -18,6 +18,7 @@ import {
   type ResultadoPlayer,
 } from '@/conectores/spotify-api.service';
 import { PerfilService } from '@/perfil/perfil.service';
+import { levenshtein, normalizar } from '@/desktop/vocabulario';
 import { definirFerramenta, ErroFerramenta, type AvaliacaoDinamica, type Ferramenta } from './ferramenta';
 
 /** Ação reversível e de baixo impacto: executa direto. */
@@ -26,14 +27,50 @@ const avaliarBaixo = async (): Promise<AvaliacaoDinamica> => PERMITIR;
 
 const VOLUME_FALA_PADRAO = '20';
 
-/** Busca do modelo → primeiro resultado do tipo pedido. */
+/** 0..1: quanto o item parece com o que foi pedido (nome, ou nome + artista). */
+export function semelhancaItem(busca: string, item: ItemSpotify): number {
+  const b = normalizar(busca);
+  if (!b) return 0;
+  const parecido = (alvo: string) => {
+    const a = normalizar(alvo);
+    if (!a) return 0;
+    if (a === b) return 1;
+    // "forget her jeff buckley" contém o nome inteiro "forget her".
+    const contem = ` ${b} `.includes(` ${a} `) || ` ${a} `.includes(` ${b} `);
+    const lev = 1 - levenshtein(a, b) / Math.max(a.length, b.length);
+    return Math.max(lev, contem ? 0.9 * (Math.min(a.length, b.length) / Math.max(a.length, b.length)) + 0.1 : 0);
+  };
+  return Math.max(parecido(item.nome), parecido(`${item.nome} ${item.artista}`), parecido(`${item.artista} ${item.nome}`));
+}
+
+/**
+ * Resultado a tocar: do tipo pedido, o que mais se parece com a busca
+ * (corrige o ranking do Spotify quando o ditado entende "forget her" e o
+ * primeiro resultado é outra música). Sem busca, ou empate, vale a ordem do
+ * Spotify — uma pequena penalidade por posição mantém a popularidade.
+ */
 export function escolherItem(
   itens: ItemSpotify[],
   tipo: 'faixa' | 'playlist' | 'qualquer',
+  busca?: string,
 ): ItemSpotify | undefined {
-  if (tipo === 'qualquer') return itens[0];
-  return itens.find((i) => i.tipo === tipo);
+  const candidatos = tipo === 'qualquer' ? itens : itens.filter((i) => i.tipo === tipo);
+  if (!busca || candidatos.length < 2) return candidatos[0];
+  let melhor = candidatos[0];
+  let nota = -Infinity;
+  candidatos.forEach((i, pos) => {
+    const n = semelhancaItem(busca, i) - pos * 0.01;
+    if (n > nota) {
+      nota = n;
+      melhor = i;
+    }
+  });
+  return melhor;
 }
+
+/** Abaixo disto, tenta uma segunda busca sem as palavras de ligação. */
+const SEMELHANCA_MINIMA = 0.5;
+const LIGACAO = /\b(a musica|a música|musica|música|a cancao|a canção|the|to|de|do|da|no spotify)\b/gi;
 
 /** Resultado do player escrito para o modelo (que responde à pessoa). */
 export function textoResultado(r: ResultadoPlayer, sucesso: string): string {
@@ -80,14 +117,22 @@ export class FerramentasSpotify {
     busca: string,
     tipo: 'faixa' | 'playlist' | 'qualquer',
   ): Promise<ItemSpotify> {
-    let itens: ItemSpotify[];
-    try {
-      itens = await this.spotify.buscar(empresaId, usuarioId, busca);
-    } catch (err) {
-      if (err instanceof ErroSpotify) throw new ErroFerramenta(err.message);
-      throw err;
+    const procurar = async (q: string) => {
+      try {
+        return await this.spotify.buscar(empresaId, usuarioId, q);
+      } catch (err) {
+        if (err instanceof ErroSpotify) throw new ErroFerramenta(err.message);
+        throw err;
+      }
+    };
+    let item = escolherItem(await procurar(busca), tipo, busca);
+    // Resultado pouco parecido: uma segunda busca, sem as palavras de ligação
+    // que o ditado costuma inventar ("forget to forget" → "forget forget").
+    const enxuta = busca.replace(LIGACAO, ' ').replace(/\s+/g, ' ').trim();
+    if (enxuta && enxuta !== busca && (!item || semelhancaItem(busca, item) < SEMELHANCA_MINIMA)) {
+      const outro = escolherItem(await procurar(enxuta), tipo, enxuta);
+      if (outro && (!item || semelhancaItem(enxuta, outro) > semelhancaItem(busca, item))) item = outro;
     }
-    const item = escolherItem(itens, tipo);
     if (!item) throw new ErroFerramenta(`Nada encontrado no Spotify para "${busca}". Peça outro nome ao usuário.`);
     return item;
   }

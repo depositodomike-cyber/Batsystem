@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { WAKE_WORD } from "@/configs/wakeWord";
 import { ehDesktop } from "@/utils/desktop";
+import { estaFalando } from "@/utils/falar";
+import { confiancaDaSensibilidade, getSensibilidadeEscuta } from "@/utils/oraclePrefs";
 
 // ----------------------------------------------------------------------
 // Escuta local da palavra de ativação (Vosk, WebAssembly, código aberto).
@@ -12,9 +14,14 @@ import { ehDesktop } from "@/utils/desktop";
 // não for a palavra cai em "desconhecido". Quando a palavra é ouvida, o hook
 // chama `onDetect` — quem decide o que fazer (abrir o ditado) é a tela.
 //
-// Regra rigorosa: só aciona quando a FALA INTEIRA é a palavra de ativação
-// (dita sozinha, seguida de uma pausa), sem nenhum "[unk]" e com confiança
-// alta em cada palavra. "Oracle, qual é…" numa frase só não aciona.
+// Regra rigorosa: só aciona quando a FALA INTEIRA é a palavra de ativação,
+// dita UMA vez, sozinha (seguida de uma pausa), sem nenhum "[unk]", com
+// duração de palavra de verdade e confiança acima da sensibilidade escolhida
+// em Configurações › Voz. "Oracle, qual é…" numa frase só não aciona.
+//
+// Enquanto o próprio Oracle fala (resposta falada / briefing) a escuta fica
+// surda: o cancelamento de eco não remove a voz do sistema, e ela acionava
+// a palavra sozinha.
 //
 // A biblioteca e o modelo são carregados sob demanda: quem nunca liga a
 // ativação por voz não baixa nada.
@@ -31,8 +38,12 @@ export type EstadoEscuta =
 const GUARDA_APOS_RETOMAR_MS = 1500;
 /** Se o ditado não chegar a abrir depois de uma detecção, libera após isto. */
 const LIBERA_SEM_CICLO_MS = 5000;
+/** Depois que o Oracle para de falar, ignora este tanto (eco da sala). */
+const GUARDA_APOS_FALA_MS = 1000;
+/** "Oracle" dito de verdade dura mais que isto; estalos e sílabas soltas, não. */
+const DURACAO_MINIMA_S = 0.3;
 
-type PalavraVosk = { word: string; conf: number };
+type PalavraVosk = { word: string; conf: number; start?: number; end?: number };
 
 /** Mensagem legível para as falhas mais comuns da configuração. */
 function mensagemDeErro(err: unknown): string {
@@ -82,14 +93,24 @@ function criarModeloComWorkerProprio<T>(createModel: (url: string) => Promise<T>
   }
 }
 
-/** A fala inteira é só a palavra de ativação, com confiança suficiente? */
-function falaEhSoAPalavra(palavras: PalavraVosk[] | undefined): boolean {
-  if (!palavras?.length || palavras.length > 2) return false;
-  return palavras.every(
-    (p) =>
-      WAKE_WORD.palavras.includes(p.word.toLowerCase()) &&
-      p.conf >= WAKE_WORD.confianca,
+/** A fala inteira é só a palavra de ativação, uma vez, com confiança suficiente? */
+export function falaEhSoAPalavra(
+  palavras: PalavraVosk[] | undefined,
+  confianca: number,
+): boolean {
+  if (palavras?.length !== 1) return false;
+  const [p] = palavras;
+  const duracao = p.start !== undefined && p.end !== undefined ? p.end - p.start : Infinity;
+  return (
+    WAKE_WORD.palavras.includes(p.word.toLowerCase()) &&
+    p.conf >= confianca &&
+    duracao >= DURACAO_MINIMA_S
   );
+}
+
+/** Confiança exigida: a do .env (se mais rígida) ou a da sensibilidade escolhida. */
+function confiancaAtual(): number {
+  return Math.max(WAKE_WORD.confianca, confiancaDaSensibilidade(getSensibilidadeEscuta()));
 }
 
 type Reconhecedor = {
@@ -130,6 +151,8 @@ export function useWakeWord({
   const viuPausaRef = useRef(false);
   const liberaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const guardaAteRef = useRef(0);
+  /** Recria o reconhecedor (descarta o áudio parcial acumulado). */
+  const reiniciarRef = useRef<(() => void) | null>(null);
 
   // Carrega/descarrega o motor conforme a preferência.
   useEffect(() => {
@@ -195,17 +218,29 @@ export function useWakeWord({
             if (r !== reconhecedor) return;
             if (!("result" in m) || !("text" in m.result)) return;
             if (pausadoRef.current || aguardandoCicloRef.current) return;
-            if (falaEhSoAPalavra(m.result.result)) detectou();
+            if (falaEhSoAPalavra(m.result.result, confiancaAtual())) detectou();
           });
           reconhecedor = r;
         };
         criarReconhecedor();
+        reiniciarRef.current = criarReconhecedor;
 
         const fonte = ctx.createMediaStreamSource(stream);
         // ScriptProcessor é obsoleto, mas é o que o vosk-browser espera
         // (AudioBuffer) e funciona em todos os navegadores.
         const processador = ctx.createScriptProcessor(4096, 1, 1);
+        let oracleFalando = false;
         processador.onaudioprocess = (ev) => {
+          // O Oracle falando: nada entra, e a fala dele não sobra no reconhecedor.
+          if (estaFalando()) {
+            oracleFalando = true;
+            guardaAteRef.current = Date.now() + GUARDA_APOS_FALA_MS;
+            return;
+          }
+          if (oracleFalando) {
+            oracleFalando = false;
+            criarReconhecedor();
+          }
           if (
             pausadoRef.current ||
             aguardandoCicloRef.current ||
@@ -257,6 +292,7 @@ export function useWakeWord({
       setErro("");
       if (liberaTimerRef.current) clearTimeout(liberaTimerRef.current);
       aguardandoCicloRef.current = false;
+      reiniciarRef.current = null;
       motorRef.current?.desligar();
       motorRef.current = null;
     };
@@ -274,6 +310,8 @@ export function useWakeWord({
         viuPausaRef.current = false;
       }
       guardaAteRef.current = Date.now() + GUARDA_APOS_RETOMAR_MS;
+      // Reconhecedor novo: o áudio de antes da pausa não se junta ao de agora.
+      reiniciarRef.current?.();
     }
     const m = motorRef.current;
     if (!m || estado !== "escutando") return;

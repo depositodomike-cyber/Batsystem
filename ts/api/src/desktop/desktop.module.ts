@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AcessoModule } from '@/acesso/acesso.module';
 import { AuthModule } from '@/auth/auth.module';
+import { ConectoresModule } from '@/conectores/conectores.module';
 import { AgenteDesktopGuard } from './agente.guard';
 import { AgenteDesktopController, DesktopController } from './desktop.controller';
 import { DispositivosService } from './dispositivos.service';
@@ -16,7 +17,7 @@ import { ComandosDesktopService } from './comandos.service';
  * Docs: docs/security/ (threat model, requisitos SR-xx, achados, gates).
  */
 @Module({
-  imports: [AuthModule, AcessoModule],
+  imports: [AuthModule, AcessoModule, ConectoresModule],
   controllers: [DesktopController, AgenteDesktopController],
   providers: [GatewayDesktopService, PoliticaDesktopService, DispositivosService, AgenteDesktopGuard, ComandosDesktopService],
   exports: [GatewayDesktopService, PoliticaDesktopService, ComandosDesktopService],

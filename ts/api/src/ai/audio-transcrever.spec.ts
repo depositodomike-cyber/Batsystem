@@ -30,7 +30,7 @@ describe('AudioController.transcrever', () => {
     transcrever.mockResolvedValue('olá mundo');
     const { c, ai, memorias, insights } = controller();
     await expect(c.transcrever(usuario, audio, 'pt')).resolves.toEqual({ texto: 'olá mundo' });
-    expect(transcrever).toHaveBeenCalledWith('sk-teste', audio.buffer, 'ditado.webm', 'pt');
+    expect(transcrever).toHaveBeenCalledWith('sk-teste', audio.buffer, 'ditado.webm', 'pt', { ditado: true });
     expect(ai.completar).not.toHaveBeenCalled();
     expect(memorias.create).not.toHaveBeenCalled();
     expect(insights.gerarDeMaterial).not.toHaveBeenCalled();
@@ -39,7 +39,7 @@ describe('AudioController.transcrever', () => {
   it('idioma fora da allowlist é ignorado', async () => {
     transcrever.mockResolvedValue('x');
     await controller().c.transcrever(usuario, audio, 'xx; DROP');
-    expect(transcrever).toHaveBeenCalledWith('sk-teste', audio.buffer, 'ditado.webm', undefined);
+    expect(transcrever).toHaveBeenCalledWith('sk-teste', audio.buffer, 'ditado.webm', undefined, { ditado: true });
   });
 
   it('erro do provedor vira mensagem genérica (não vaza a chave)', async () => {

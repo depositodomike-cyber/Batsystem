@@ -1,5 +1,6 @@
 import {
   embrulharResultado,
+  respostaDoComandoDireto,
   emParalelo,
   ExecutorService,
   LIMITES_PADRAO,
@@ -964,7 +965,7 @@ describe('ExecutorService — primeiraChamada (comando direto)', () => {
   it('o turno 1 é a chamada dada, sem perguntar ao modelo; etapa marcada comando_direto', async () => {
     const m = montar(['ia.usar', 'desktop.usar']);
     m.registro.avaliar.mockResolvedValue({ decisao: 'permitir', risco: 'moderado' } as never);
-    m.ai.completarComFerramentas.mockResolvedValueOnce(responde('Abri o Figma.'));
+    m.registro.executar.mockResolvedValueOnce({ ok: true, conteudo: 'Abri o Figma.', fontes: [] } as never);
     const r = await m.executor.executar({
       execucaoId: 'x1',
       pedido: 'abrir figma',
@@ -975,10 +976,23 @@ describe('ExecutorService — primeiraChamada (comando direto)', () => {
       primeiraChamada: { id: 'comando_direto', nome: 'desktop_abrir_aplicativo', entrada: { aplicativo: 'figma' } },
     });
     expect(r).toMatchObject({ tipo: 'resposta', resposta: 'Abri o Figma.' });
-    expect(m.ai.completarComFerramentas).toHaveBeenCalledTimes(1); // só a resposta final
+    // Nem a resposta final passa pela IA: funciona com o modelo fora do ar.
+    expect(m.ai.completarComFerramentas).not.toHaveBeenCalled();
     expect(m.prisma.etapaExecucao.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tipo: 'comando_direto', ordem: 1 }) });
     expect(m.registro.executar).toHaveBeenCalledWith(
       'desktop_abrir_aplicativo', { aplicativo: 'figma' }, expect.objectContaining({ execucao: expect.objectContaining({ comandoDireto: true }) }),
     );
+  });
+});
+
+describe('respostaDoComandoDireto', () => {
+  it('tira o envelope do resultado', () => {
+    expect(respostaDoComandoDireto({ tipo: 'resultado', idChamada: 'c', conteudo: embrulharResultado('spotify_tocar', 'Tocando "Forget Her" — Jeff Buckley (aparelho: PC).') }))
+      .toBe('Tocando "Forget Her" — Jeff Buckley (aparelho: PC).');
+  });
+
+  it('erro: sem as instruções escritas para o modelo', () => {
+    expect(respostaDoComandoDireto({ tipo: 'resultado', idChamada: 'c', conteudo: 'Abra o Spotify no computador. Explique isso ao usuário; não tente de novo.', erro: true }))
+      .toBe('Não consegui: Abra o Spotify no computador.');
   });
 });

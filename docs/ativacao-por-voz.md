@@ -73,8 +73,15 @@ VITE_WAKE_WORD_LABEL=Oráculo
 - O reconhecedor só conhece as palavras de ativação; o resto da fala cai em
   "desconhecido" e descarta a frase inteira.
 - Para ouvir "Oracle", a escuta da palavra mantém o microfone aberto (ponto
-  verde), mas nada é gravado nem enviado. Durante o ditado e a busca ela fica
-  desligada.
+  verde), mas nada é gravado nem enviado. Ela fica desligada durante o ditado,
+  nos 2 s em que o pedido falado espera para ser enviado e enquanto o próprio
+  Oracle fala (resposta falada/briefing, mais 1 s de folga). Durante a busca
+  continua ligada, para "Oracle, pare tudo" funcionar.
+- Só aciona com a palavra dita UMA vez, sozinha, com duração mínima de 0,3 s
+  e confiança acima da sensibilidade de Configurações › Voz (baixa 0,97 ·
+  média 0,92 · alta 0,85). `VITE_WAKE_CONFIDENCE` só deixa mais rígido.
+- Com a barra de pesquisa escondida (janela estreita, abaixo de `lg`), a
+  escuta desliga.
 - O código está em `ts/demo/src/configs/wakeWord.ts` (configuração),
   `ts/demo/src/components/template/PromptBar/useWakeWord.ts` (motor) e na
   própria `PromptBar` (ditado e envio).

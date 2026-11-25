@@ -6,15 +6,18 @@
  * parte da interface que o Oracle usa (lang, continuous, onresult, onerror,
  * onend, start, stop): grava o trecho falado com o MediaRecorder, encerra
  * sozinha no silêncio (como o ditado do navegador com `continuous = false`) e
- * transcreve com o Whisper LOCAL (utils/whisperLocal.ts, sem chave). Só se o
- * local falhar é que tenta `POST /ai/audio/transcrever` (Whisper da OpenAI,
- * exige chave). O resultado chega como um único resultado final.
+ * transcreve conforme Configurações › Voz › Transcrição: "local" (padrão) usa
+ * o Whisper LOCAL (utils/whisperLocal.ts, sem chave) e só cai no servidor se
+ * ele falhar; "openai" faz o contrário — `POST /ai/audio/transcrever`
+ * (OpenAI, exige chave) primeiro e o local de reserva. O resultado chega como
+ * um único resultado final.
  *
  * Só é usada quando `ehDesktop()`; no navegador nada muda.
  */
 import { toast } from "sonner";
 import axios from "./axios";
 import { transcreverLocal, whisperLocalSuportado } from "./whisperLocal";
+import { getMotorTranscricao } from "./oraclePrefs";
 
 type Alternativa = { transcript: string; confidence: number };
 type ResultadoFinal = ArrayLike<Alternativa> & { isFinal: boolean };
@@ -141,9 +144,32 @@ export class ReconhecimentoGravado {
     }
     const idioma = this.lang.toLowerCase().startsWith("en") ? "en" : "pt";
     let texto: string | null = null;
+    // Configurações › Voz › Transcrição. "openai": servidor primeiro, local de reserva.
+    const nuvemPrimeiro = getMotorTranscricao() === "openai";
+
+    const pelaNuvem = async (avisarErro: boolean): Promise<string | null> => {
+      const form = new FormData();
+      form.append("audio", blob, "ditado.webm");
+      form.append("idioma", idioma);
+      try {
+        const { data } = await axios.post<{ texto?: string }>("/ai/audio/transcrever", form);
+        return (data?.texto ?? "").trim();
+      } catch (err) {
+        if (!avisarErro) {
+          console.warn("[ditado] Transcrição da OpenAI falhou; tentando o Whisper local.", err);
+          return null;
+        }
+        const message = mensagemDeErro(err);
+        toast.error(message);
+        this.onerror?.({ error: "network", message });
+        return null;
+      }
+    };
+
+    if (nuvemPrimeiro) texto = await pelaNuvem(!whisperLocalSuportado());
 
     // 1) Whisper local: sem chave, e o áudio não sai do computador.
-    if (whisperLocalSuportado()) {
+    if (texto === null && whisperLocalSuportado()) {
       const aviso = "whisper-local";
       try {
         texto = await transcreverLocal(blob, idioma, ({ pct }) => {
@@ -156,20 +182,8 @@ export class ReconhecimentoGravado {
       }
     }
 
-    // 2) Servidor (Whisper da OpenAI), só se o local não deu certo.
-    if (texto === null) {
-      const form = new FormData();
-      form.append("audio", blob, "ditado.webm");
-      form.append("idioma", idioma);
-      try {
-        const { data } = await axios.post<{ texto?: string }>("/ai/audio/transcrever", form);
-        texto = (data?.texto ?? "").trim();
-      } catch (err) {
-        const message = mensagemDeErro(err);
-        toast.error(message);
-        this.onerror?.({ error: "network", message });
-      }
-    }
+    // 2) Servidor (OpenAI), se o local não deu certo (e ainda não foi tentado).
+    if (texto === null && !nuvemPrimeiro) texto = await pelaNuvem(true);
 
     if (texto) {
       const final = Object.assign([{ transcript: texto, confidence: 1 }], {

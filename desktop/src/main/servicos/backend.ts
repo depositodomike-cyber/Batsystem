@@ -80,12 +80,22 @@ export function ambienteDoSistema(): Record<string, string> {
   return out;
 }
 
+/**
+ * Endereços de retorno OAuth (`*_REDIRECT_URL`) não vêm da configuração: a
+ * importação copia o .env de dev, que pode apontar para outra porta (ex.: 3002
+ * quando a API de dev divide a máquina com o app). A API embutida escuta sempre
+ * na PORTA_API, e os padrões da própria API já usam essa porta.
+ */
+export function semRetornoOauth(env: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/_REDIRECT_URL$/.test(k)));
+}
+
 /** Variáveis da API: as da configuração + as de execução (que sempre vencem). */
 export function envDaApi(cfg: ConfigBackend): Record<string, string> {
   const banco = postgres.urlBanco(cfg.pgSenhaApp);
   return {
     ...ambienteDoSistema(),
-    ...filtrarVariaveis(cfg.env),
+    ...semRetornoOauth(filtrarVariaveis(cfg.env)),
     NODE_ENV: "production",
     PORT: String(api.PORTA_API),
     HOST: "127.0.0.1",

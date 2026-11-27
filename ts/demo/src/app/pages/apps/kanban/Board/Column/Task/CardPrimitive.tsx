@@ -1,32 +1,27 @@
 // Import Dependencies
 import clsx from "clsx";
-import dayjs from "dayjs";
-import {
-  HiOutlineCalendar,
-  HiOutlineChatAlt,
-  HiOutlineTag,
-} from "react-icons/hi";
+import { HiOutlineChatAlt, HiOutlineTag } from "react-icons/hi";
 
 // Local Imports
-import { Avatar, Badge, Box } from "@/components/ui";
+import { Badge, Box } from "@/components/ui";
 import { formatNumber } from "@/utils/formatNumber";
-import { useLocaleContext } from "@/app/contexts/locale/context";
-import { Task } from "../../../data";
+import { PRIORITY_META, Task } from "../../../data";
+import { TarefaMeta } from "../../../TarefaMeta";
 
 // ----------------------------------------------------------------------
+// Corpo do cartão. Responsáveis (members) não aparecem mais: os dados
+// antigos continuam guardados, só deixam de ser mostrados.
+// ----------------------------------------------------------------------
 
-export function CardPrimitive({ data }: { data: Task }) {
-  const {
-    title,
-    color,
-    cover,
-    dueDate,
-    labels,
-    members,
-    attachmentsCount,
-    commentsCount,
-  } = data;
-  const { locale } = useLocaleContext();
+export function CardPrimitive({
+  data,
+  concluida = false,
+}: {
+  data: Task;
+  concluida?: boolean;
+}) {
+  const { title, color, cover, labels, attachmentsCount, commentsCount, priority } =
+    data;
 
   return (
     <Box
@@ -57,17 +52,25 @@ export function CardPrimitive({ data }: { data: Task }) {
           {title}
         </h3>
 
-        {(dueDate || (labels && labels.length > 0)) && (
-          <div className="flex flex-wrap gap-1 pt-2">
-            {dueDate && (
-              <Badge
-                color={color}
-                variant={color === "neutral" ? "filled" : "soft"}
-                className="gap-1"
+        <TarefaMeta task={data} concluida={concluida} className="pt-1.5" />
+
+        {(priority || (labels && labels.length > 0)) && (
+          <div className="flex flex-wrap items-center gap-1 pt-2">
+            {priority && (
+              <span
+                className={clsx(
+                  "text-tiny-plus mr-1 flex items-center gap-1 font-medium",
+                  PRIORITY_META[priority].text,
+                )}
               >
-                <HiOutlineCalendar className="size-3.5" />
-                <span>{dayjs(dueDate).locale(locale).format("MMM D")}</span>
-              </Badge>
+                <span
+                  className={clsx(
+                    "size-2 rounded-full",
+                    PRIORITY_META[priority].dot,
+                  )}
+                />
+                {PRIORITY_META[priority].label}
+              </span>
             )}
 
             {labels &&
@@ -84,58 +87,21 @@ export function CardPrimitive({ data }: { data: Task }) {
           </div>
         )}
 
-        {members && members?.length > 0 ||
-        (attachmentsCount && attachmentsCount > 0) ||
+        {(attachmentsCount && attachmentsCount > 0) ||
         (commentsCount && commentsCount > 0) ? (
-          <div className="flex items-end justify-between gap-1 pt-4">
-            <div className="min-w-0">
-              {members && members?.length > 0 && members.length === 1 ? (
-                <div className="flex min-w-0 items-center gap-2">
-                  <Avatar
-                    size={6}
-                    name={members[0].name}
-                    src={members[0].avatar}
-                    classNames={{ display: "text-tiny-plus" }}
-                    initialColor="auto"
-                  />
-
-                  <p className="truncate">{members[0].name}</p>
-                </div>
-              ) : (
-                <div className="flex -space-x-1">
-                  {members && members.map((member) => (
-                    <Avatar
-                      key={member.uid}
-                      data-tooltip
-                      data-tooltip-content={member.name}
-                      size={5}
-                      classNames={{
-                        root: "origin-bottom transition-transform hover:z-10 hover:scale-125",
-                        display:
-                          "text-tiny dark:ring-dark-700 ring-1 ring-white",
-                      }}
-                      src={member.avatar}
-                      name={member.name}
-                      initialColor="auto"
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="dark:text-dark-300 flex items-center gap-2 text-xs text-gray-400">
-              {attachmentsCount && attachmentsCount > 0 ? (
-                <div className="flex items-center gap-0.5">
-                  <HiOutlineTag className="size-3.5" />
-                  <span>{formatNumber(attachmentsCount)}</span>
-                </div>
-              ) : undefined}
-              {commentsCount && commentsCount > 0 ? (
-                <div className="flex items-center gap-0.5">
-                  <HiOutlineChatAlt className="size-3.5" />
-                  <span>{formatNumber(commentsCount)}</span>
-                </div>
-              ) : undefined}
-            </div>
+          <div className="dark:text-dark-300 flex items-center justify-end gap-2 pt-3 text-xs text-gray-400">
+            {attachmentsCount && attachmentsCount > 0 ? (
+              <div className="flex items-center gap-0.5">
+                <HiOutlineTag className="size-3.5" />
+                <span>{formatNumber(attachmentsCount)}</span>
+              </div>
+            ) : undefined}
+            {commentsCount && commentsCount > 0 ? (
+              <div className="flex items-center gap-0.5">
+                <HiOutlineChatAlt className="size-3.5" />
+                <span>{formatNumber(commentsCount)}</span>
+              </div>
+            ) : undefined}
           </div>
         ) : null}
       </div>

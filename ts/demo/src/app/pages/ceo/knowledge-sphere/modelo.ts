@@ -487,6 +487,11 @@ export interface EstadoVisual {
   selecionado: number;
   /** Cluster sob o cursor (−1 = nenhum). */
   hover: number;
+  /**
+   * Conexões (índices em `esfera.conexoes`) que ligam o que o chat procurou.
+   * Sem seleção, são as únicas desenhadas — mostram o caminho entre os itens.
+   */
+  caminho?: Set<number>;
 }
 
 /** Vizinhos (por relação real) de um cluster. */
@@ -555,8 +560,13 @@ export function conexoesVisiveis(esfera: Esfera, e: EstadoVisual): number[] {
   // Na visão geral, poucas linhas: as mais sustentadas, proporcionais ao nº de
   // clusters — conexão demais vira teia e esconde as partículas.
   const teto = Math.min(TETO_CONEXOES, Math.ceil(esfera.clusters.length * 1.2));
+  const caminho = e.selecionado < 0 && e.caminho?.size ? e.caminho : null;
   esfera.conexoes.forEach((c, i) => {
     if (!visC[c.a] || !visC[c.b]) return;
+    if (caminho) {
+      if (caminho.has(i)) out.push(i);
+      return;
+    }
     if (foco >= 0) {
       if (c.a === foco || c.b === foco) out.push(i);
       return;

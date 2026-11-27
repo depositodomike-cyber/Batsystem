@@ -13,7 +13,7 @@ import { colors } from "../../data";
 export function ColorField(props: ControllerRenderProps) {
   return (
     <RadioGroup {...props}>
-      <Label>Task Color:</Label>
+      <Label>Cor:</Label>
       <div className="mt-2 flex gap-2 lg:mt-3.5">
         {colors.map((color) => (
           <Radio as={Fragment} key={color} value={color}>

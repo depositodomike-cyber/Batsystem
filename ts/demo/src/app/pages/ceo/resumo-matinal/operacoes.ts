@@ -6,11 +6,68 @@
 
 import { lerComMigracao } from "@/utils/escopoConta";
 import { KANBAN_STORAGE_BASE, loadBoards, sendTaskToColumn } from "@/app/pages/apps/kanban/store";
-import type { Board } from "@/app/pages/apps/kanban/data";
+import type { Board, Task } from "@/app/pages/apps/kanban/data";
+import { comoData, estaVencida, venceHoje } from "@/app/pages/apps/kanban/prazos";
+import { lerQuadrosReais } from "@/app/pages/ceo/tarefas/avisosPrazo";
 import type { Project } from "@/app/contexts/projects/context";
 import type { OperacoesCliente } from "@/services/api/briefing";
 
 const MAX_TAREFAS = 40;
+
+function prazoLocal(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** Uma tarefa da seção "Suas tarefas" do Resumo Matinal. */
+export interface TarefaDoDia {
+  id: string;
+  boardId: string;
+  titulo: string;
+  quadro: string;
+  etapa: string;
+  prazo: string;
+  prioridade?: Task["priority"];
+  recorrencia?: Task["recorrencia"];
+  agenda?: Task["agenda"];
+}
+
+/**
+ * Tarefas abertas que já venceram e as que vencem hoje — calculadas aqui no
+ * navegador, sem esperar a IA. Só quadros reais (nunca os de exemplo).
+ */
+export function tarefasDoDia(agora: Date = new Date()): {
+  vencidas: TarefaDoDia[];
+  hoje: TarefaDoDia[];
+} {
+  const vencidas: TarefaDoDia[] = [];
+  const hoje: TarefaDoDia[] = [];
+  for (const b of lerQuadrosReais()) {
+    for (const col of b.columns ?? []) {
+      if (col.slug === "concluido") continue;
+      for (const id of col.tasks ?? []) {
+        const t = b.tasks?.find((x) => x.id === id);
+        const prazo = comoData(t?.dueDate);
+        if (!t || !prazo) continue;
+        const item: TarefaDoDia = {
+          id: t.id,
+          boardId: b.id,
+          titulo: t.title,
+          quadro: b.name,
+          etapa: col.name,
+          prazo: prazo.toISOString(),
+          prioridade: t.priority,
+          recorrencia: t.recorrencia,
+          agenda: t.agenda,
+        };
+        if (estaVencida(prazo, agora)) vencidas.push(item);
+        else if (venceHoje(prazo, agora)) hoje.push(item);
+      }
+    }
+  }
+  const porPrazo = (a: TarefaDoDia, b: TarefaDoDia) => a.prazo.localeCompare(b.prazo);
+  return { vencidas: vencidas.sort(porPrazo), hoje: hoje.sort(porPrazo) };
+}
 
 export function coletarOperacoes(projetos: Project[]): OperacoesCliente {
   let boards: Board[] = [];
@@ -29,13 +86,17 @@ export function coletarOperacoes(projetos: Project[]): OperacoesCliente {
       for (const id of col.tasks ?? []) {
         const t = b.tasks?.find((x) => x.id === id);
         if (!t?.title) continue;
-        const prazo = t.dueDate ? new Date(t.dueDate) : null;
+        const prazo = comoData(t.dueDate);
         tarefas.push({
           id: t.id,
           titulo: t.title,
           status: col.name,
           ...(t.priority ? { prioridade: t.priority } : {}),
-          ...(prazo && !Number.isNaN(prazo.getTime()) ? { prazo: prazo.toISOString().slice(0, 10) } : {}),
+          // Data e hora locais ("2026-11-27 23:00"): a IA sabe o que vence hoje
+          // e o que já venceu. Ordena como texto.
+          ...(prazo
+            ? { prazo: `${prazoLocal(prazo)}${estaVencida(prazo) ? " (vencida)" : ""}` }
+            : {}),
           projeto: b.name,
         });
       }

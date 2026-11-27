@@ -26,16 +26,22 @@ import { useBoardContext } from "../../Board.context";
 
 const confirmDeleteMessages: ConfirmMessages = {
   pending: {
+    title: "Excluir esta etapa?",
     description:
-      "Are you sure you want to delete this column? Once deleted, it cannot be restored.",
+      "A etapa e as atividades dela saem do quadro. Essa ação não pode ser desfeita.",
+    actionText: "Excluir",
   },
   success: {
-    title: "Column Deleted",
+    title: "Etapa excluída",
+    description: "Ela não aparece mais no quadro.",
+    actionText: "Ok",
+  },
+  error: {
+    title: "Não foi possível excluir",
+    description: "Tente de novo.",
+    actionText: "Tentar de novo",
   },
 };
-
-const deletePromise = () =>
-  new Promise<void>((resolve) => setTimeout(() => resolve(), 1000));
 
 export function ActionMenu({ columnId }: { columnId: string }) {
   const { deleteColumn } = useBoardContext();
@@ -44,7 +50,6 @@ export function ActionMenu({ columnId }: { columnId: string }) {
 
   const [isOpenDeleteModal, deleteModalActions] = useDisclosure(false);
 
-  const [confirmDeleteLoading, setConfirmDeleteLoading] = useState(false);
   const [deleteSuccess, setDeleteSuccess] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
 
@@ -55,17 +60,12 @@ export function ActionMenu({ columnId }: { columnId: string }) {
   };
 
   const handleDeleteColumn = useCallback(() => {
-    setConfirmDeleteLoading(true);
-    deletePromise()
-      .then(() => {
-        deleteColumn(columnId);
-        setDeleteSuccess(true);
-        setConfirmDeleteLoading(false);
-      })
-      .catch(() => {
-        setDeleteError(true);
-        setConfirmDeleteLoading(false);
-      });
+    try {
+      deleteColumn(columnId);
+      setDeleteSuccess(true);
+    } catch {
+      setDeleteError(true);
+    }
   }, [columnId, deleteColumn]);
 
   const deleteState = deleteError
@@ -80,7 +80,8 @@ export function ActionMenu({ columnId }: { columnId: string }) {
         <MenuButton
           as={Button}
           variant="flat"
-          className="size-8 shrink-0 rounded-full p-0"
+          className="size-7 shrink-0 rounded-lg p-0"
+          aria-label="Ações da etapa"
         >
           <EllipsisHorizontalIcon className="size-4.5 stroke-2" />
         </MenuButton>
@@ -104,7 +105,7 @@ export function ActionMenu({ columnId }: { columnId: string }) {
                 )}
               >
                 <PencilIcon className="size-4.5 stroke-1" />
-                <span>Edit Column</span>
+                <span>Editar etapa</span>
               </button>
             )}
           </MenuItem>
@@ -117,7 +118,7 @@ export function ActionMenu({ columnId }: { columnId: string }) {
                 )}
               >
                 <TrashIcon className="size-4.5 stroke-1" />
-                <span>Delete Column</span>
+                <span>Excluir etapa</span>
               </button>
             )}
           </MenuItem>
@@ -129,7 +130,7 @@ export function ActionMenu({ columnId }: { columnId: string }) {
         onClose={deleteModalActions.close}
         messages={confirmDeleteMessages}
         onOk={handleDeleteColumn}
-        confirmLoading={confirmDeleteLoading}
+        confirmLoading={false}
         state={deleteState}
       />
 

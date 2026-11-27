@@ -286,6 +286,172 @@ export async function removerArquivoMemoria(
 }
 
 // ----------------------------------------------------------------------
+// Renomear, mover e mandar para a lixeira (CRUD da Lista e do Grafo).
+//
+// A File System Access API não tem "mover" portável (`FileSystemFileHandle.move`
+// só existe em parte dos Chromium), então o caminho seguro é copiar os bytes e
+// só então apagar a origem — se a cópia falhar, nada se perde. Nunca
+// sobrescreve: destino ocupado volta como "existe".
+// Excluir não apaga: move para `.lixeira/` (pasta oculta, que a Lista e o
+// Grafo ignoram como qualquer pasta que começa com ponto).
+// ----------------------------------------------------------------------
+
+/** Pasta oculta para onde vão os arquivos excluídos pela interface. */
+export const PASTA_LIXEIRA = ".lixeira";
+
+export type FalhaMover = VaultFalha | "existe";
+
+function limparCaminho(path: string): string {
+  return path
+    .split("/")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join("/");
+}
+
+async function existeArquivo(dir: FSDirHandle, path: string): Promise<boolean> {
+  try {
+    return !!(await arquivoDoCaminho(dir, path));
+  } catch {
+    return false;
+  }
+}
+
+async function moverDentro(
+  dir: FSDirHandle,
+  origem: string,
+  destino: string,
+): Promise<{ ok: true; path: string } | { ok: false; reason: FalhaMover }> {
+  if (origem === destino) return { ok: true, path: destino };
+  if (await existeArquivo(dir, destino)) return { ok: false, reason: "existe" };
+  let fh: FSFileHandle | null;
+  try {
+    fh = await arquivoDoCaminho(dir, origem);
+  } catch {
+    return { ok: false, reason: "not-found" };
+  }
+  if (!fh) return { ok: false, reason: "not-found" };
+  try {
+    const dados = await fh.getFile();
+    const novo = await arquivoDoCaminho(dir, destino, true);
+    if (!novo) return { ok: false, reason: "error" };
+    const w = await novo.createWritable();
+    await w.write(dados);
+    await w.close();
+  } catch {
+    return { ok: false, reason: "error" };
+  }
+  // Cópia feita: agora sim a origem sai. Se não sair, sobra uma cópia — nunca
+  // um arquivo perdido.
+  const seg = origem.split("/");
+  const nome = seg.pop()!;
+  try {
+    const pai = await pastaDoCaminho(dir, seg.join("/"));
+    await pai.removeEntry?.(nome);
+  } catch {
+    return { ok: false, reason: "error" };
+  }
+  return { ok: true, path: destino };
+}
+
+/**
+ * Move um arquivo para outro caminho relativo da Pasta do Repositório (pode
+ * mudar de pasta e de nome). Precisa partir de um clique.
+ */
+export async function moverArquivoMemoria(
+  origem: string,
+  destino: string,
+): Promise<{ ok: true; path: string } | { ok: false; reason: FalhaMover }> {
+  const de = limparCaminho(origem);
+  const para = limparCaminho(destino);
+  if (!de || !para) return { ok: false, reason: "error" };
+  const pasta = await pastaComPermissao("readwrite");
+  if (!pasta.ok) return pasta;
+  return moverDentro(pasta.dir, de, para);
+}
+
+/** Extensão do caminho, com o ponto (".md"), ou "" se não houver. */
+function extensao(path: string): string {
+  const m = /\.[A-Za-z0-9]{1,8}$/.exec(path);
+  return m ? m[0] : "";
+}
+
+/**
+ * Troca o nome do arquivo mantendo a pasta e a extensão. `novoNome` sem
+ * extensão herda a do arquivo; caracteres inválidos saem.
+ */
+export function caminhoRenomeado(path: string, novoNome: string): string {
+  const seg = limparCaminho(path).split("/");
+  seg.pop();
+  const ext = extensao(path);
+  const semExt = ext && novoNome.toLowerCase().endsWith(ext.toLowerCase())
+    ? novoNome.slice(0, -ext.length)
+    : novoNome;
+  return [...seg, `${nomeSeguroMemoria(semExt)}${ext}`].join("/");
+}
+
+/** Renomeia o arquivo na mesma pasta. Precisa partir de um clique. */
+export function renomearArquivoMemoria(
+  path: string,
+  novoNome: string,
+): Promise<{ ok: true; path: string } | { ok: false; reason: FalhaMover }> {
+  return moverArquivoMemoria(path, caminhoRenomeado(path, novoNome));
+}
+
+/** Leva o arquivo para outra pasta (""= raiz), mantendo o nome. */
+export function caminhoNaPasta(path: string, pastaDestino: string): string {
+  const nome = limparCaminho(path).split("/").pop() ?? "";
+  return limparCaminho(`${pastaDestino}/${nome}`);
+}
+
+/**
+ * "Exclui" um arquivo: move para `.lixeira/`, preservando a pasta de origem.
+ * Se já houver um com o mesmo nome lá, acrescenta data e hora ao nome.
+ * Precisa partir de um clique.
+ */
+export async function enviarParaLixeiraMemoria(
+  path: string,
+): Promise<{ ok: true; path: string } | { ok: false; reason: VaultFalha }> {
+  const de = limparCaminho(path);
+  if (!de) return { ok: false, reason: "error" };
+  const pasta = await pastaComPermissao("readwrite");
+  if (!pasta.ok) return pasta;
+  let destino = `${PASTA_LIXEIRA}/${de}`;
+  if (await existeArquivo(pasta.dir, destino)) {
+    const ext = extensao(destino);
+    const carimbo = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    destino = `${destino.slice(0, destino.length - ext.length)} ${carimbo}${ext}`;
+  }
+  const r = await moverDentro(pasta.dir, de, destino);
+  return r.ok ? r : { ok: false, reason: r.reason === "existe" ? "error" : r.reason };
+}
+
+/** Pastas do Repositório em qualquer nível ("Projetos/LATAM"), para mover. */
+export async function listarTodasPastasMemoria(): Promise<
+  { ok: true; pastas: string[] } | { ok: false; reason: VaultFalha }
+> {
+  const pasta = await pastaComPermissao("read");
+  if (!pasta.ok) return pasta;
+  const out: string[] = [];
+  async function andar(dir: FSDirHandle, prefixo: string, nivel: number) {
+    if (!dir.entries || nivel > 6) return;
+    for await (const [nome, filho] of dir.entries()) {
+      if (filho.kind !== "directory" || nome.startsWith(".")) continue;
+      const caminho = prefixo ? `${prefixo}/${nome}` : nome;
+      out.push(caminho);
+      await andar(await dir.getDirectoryHandle(nome), caminho, nivel + 1);
+    }
+  }
+  try {
+    await andar(pasta.dir, "", 0);
+  } catch {
+    return { ok: false, reason: "error" };
+  }
+  out.sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return { ok: true, pastas: out };
+}
+
+// ----------------------------------------------------------------------
 // ARQUIVO ORIGINAL de uma nota.
 //
 // Notas geradas a partir de um upload guardam o arquivo-fonte (.docx, .pdf) na

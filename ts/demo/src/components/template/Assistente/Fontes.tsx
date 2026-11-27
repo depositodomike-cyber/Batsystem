@@ -6,12 +6,25 @@ import {
   CircleStackIcon,
 } from "@heroicons/react/24/outline";
 
+import { useLocation, useNavigate } from "react-router";
+
 import { fonteLabel, fonteUrl, type Fonte } from "@/services/api/prompt";
+import { getCurrentProduct } from "@/app/navigation/ceoOs";
+import { caminhoRepositorio } from "@/app/pages/ceo/RepositorioViewSelect";
+import { focarMemoria } from "@/utils/memoriaBusca";
 
 // ----------------------------------------------------------------------
 
 export function Fontes({ fontes }: { fontes: Fonte[] }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   if (!fontes.length) return null;
+  // Chip do Repositório: abre o grafo com a nota marcada.
+  const verNoGrafo = (titulo: string) => {
+    focarMemoria({ titulos: [titulo], consulta: "" });
+    const destino = caminhoRepositorio(getCurrentProduct(pathname).code, "grafo");
+    if (!pathname.endsWith(destino)) navigate(destino);
+  };
   return (
     <div className="mt-3 flex flex-wrap gap-1.5">
       {fontes.map((f, i) => {
@@ -38,17 +51,19 @@ export function Fontes({ fontes }: { fontes: Fonte[] }) {
           );
         }
         return (
-          <span
+          <button
             key={i}
-            title={label}
+            type="button"
+            onClick={() => verNoGrafo(label)}
+            title={`Ver "${label}" no grafo`}
             className={clsx(
               base,
-              "border-primary-500/25 text-primary-600 dark:text-primary-400 bg-primary-500/5",
+              "border-primary-500/25 text-primary-600 dark:text-primary-400 bg-primary-500/5 hover:bg-primary-500/10 cursor-pointer",
             )}
           >
             <CircleStackIcon className="size-3 shrink-0" />
             <span className="truncate">{label}</span>
-          </span>
+          </button>
         );
       })}
     </div>

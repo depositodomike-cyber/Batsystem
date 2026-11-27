@@ -1,7 +1,7 @@
-// Notificações do header. Cada item é uma `Notificacao` com um `tipo`; hoje a
-// única origem real são os INSIGHTS que o usuário ainda não viu (sem leitura
-// dele no backend), e esses levam a identificação [Insight]. Notificações de
-// outros tipos, quando existirem, entram pelo mesmo formato SEM o badge.
+// Notificações do header. Cada item é uma `Notificacao` com um `tipo`. Duas
+// origens: os INSIGHTS que o usuário ainda não viu (leitura no backend), com o
+// selo [Insight], e os PRAZOS DE TAREFA encerrados (avisosPrazo.ts, guardados
+// no navegador), com o selo [Tarefa] — clicar abre a tarefa no quadro.
 // Clicar num insight marca como lido e abre o MESMO modal de detalhe da tela
 // de Insights na tela em que o usuário está — sem navegar. O modal tem um
 // botão "Ir para Insights" para quem quiser ir até a tela.
@@ -15,6 +15,7 @@ import {
 } from "@headlessui/react";
 import {
   ArchiveBoxXMarkIcon,
+  ClockIcon,
   Cog6ToothIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
@@ -51,6 +52,15 @@ import {
   marcarInsightLidoApi,
   marcarTodosInsightsLidosApi,
 } from "@/services/api/insights";
+import {
+  avisosNaoLidos,
+  caminhoDaTarefa,
+  EVENTO_AVISOS,
+  marcarAvisoLido,
+  marcarTodosAvisosLidos,
+  type AvisoPrazo,
+} from "@/app/pages/ceo/tarefas/avisosPrazo";
+import { rotuloPrazo } from "@/app/pages/apps/kanban/prazos";
 import AlarmIcon from "@/assets/dualicons/alarm.svg?react";
 import GirlEmptyBox from "@/assets/illustrations/girl-empty-box.svg?react";
 import {
@@ -96,7 +106,7 @@ function quandoFoi(iso?: string, fallback = ""): string {
 /** Um item da central. `tipo` decide o badge e o texto da ação. */
 interface Notificacao {
   id: string;
-  tipo: "insight";
+  tipo: "insight" | "tarefa";
   titulo: string;
   descricao: string;
   /** ISO; sem ele, cai em `dataTexto`. */
@@ -122,10 +132,23 @@ function deInsight(i: Insight): Notificacao {
   };
 }
 
+function deAviso(a: AvisoPrazo): Notificacao {
+  return {
+    id: a.id,
+    tipo: "tarefa",
+    titulo: a.titulo,
+    descricao: `Prazo encerrado (${rotuloPrazo(a.prazo)}).`,
+    criadoEm: a.criadoEm,
+    dataTexto: "",
+    cor: "warning",
+    contexto: `Quadro ${a.quadro}`,
+  };
+}
+
 interface NotificationItemProps {
   data: Notificacao;
   onOpen: (item: Notificacao) => void;
-  onArchive: (id: string) => void;
+  onArchive: () => void;
 }
 
 export function Notifications() {
@@ -134,6 +157,8 @@ export function Notifications() {
   const { pathname } = useLocation();
   const [itens, setItens] = useState<Insight[]>([]);
   const [total, setTotal] = useState(0);
+  // Avisos de prazo de tarefa: locais, atualizados pelo evento do verificador.
+  const [avisos, setAvisos] = useState<AvisoPrazo[]>(() => avisosNaoLidos());
 
   // Modal de detalhe aberto a partir do sino, na tela atual. O feedback dado
   // aqui fica neste estado (o modal usa o do servidor enquanto não houver).
@@ -144,6 +169,7 @@ export function Notifications() {
 
   // Falha de rede é silenciosa: o sino mantém o que já mostrava.
   const carregar = useCallback(() => {
+    setAvisos(avisosNaoLidos());
     listarInsightsNaoLidosApi()
       .then((r) => {
         setItens(r.insights);
@@ -156,7 +182,12 @@ export function Notifications() {
     if (disabled) return;
     carregar();
     const t = window.setInterval(carregar, POLL_MS);
-    return () => window.clearInterval(t);
+    const aoAvisar = () => setAvisos(avisosNaoLidos());
+    window.addEventListener(EVENTO_AVISOS, aoAvisar);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener(EVENTO_AVISOS, aoAvisar);
+    };
   }, [disabled, carregar]);
 
   if (disabled) {
@@ -196,9 +227,22 @@ export function Notifications() {
   };
 
   const marcarTodos = () => {
+    if (avisos.length) marcarTodosAvisosLidos();
+    if (itens.length) marcarTodosInsightsLidosApi().catch(carregar);
     setItens([]);
     setTotal(0);
-    marcarTodosInsightsLidosApi().catch(carregar);
+  };
+
+  // Tarefas e insights juntos, do mais novo para o mais antigo.
+  const lista: Notificacao[] = [
+    ...avisos.map(deAviso),
+    ...itens.map(deInsight),
+  ].sort((a, b) => (b.criadoEm ?? "").localeCompare(a.criadoEm ?? ""));
+  const totalGeral = total + avisos.length;
+
+  const arquivar = (n: Notificacao) => {
+    if (n.tipo === "tarefa") marcarAvisoLido(n.id);
+    else marcarLido(n.id);
   };
 
   return (
@@ -213,7 +257,7 @@ export function Notifications() {
           aria-label="Notificações"
         >
           <AlarmIcon className="dark:text-dark-100 size-6 text-gray-900" />
-          {total > 0 && (
+          {totalGeral > 0 && (
             <AvatarDot
               color="error"
               isPing
@@ -241,13 +285,13 @@ export function Notifications() {
                       <h3 className="dark:text-dark-100 font-medium text-gray-800">
                         Notificações
                       </h3>
-                      {total > 0 && (
+                      {totalGeral > 0 && (
                         <Badge
                           color="primary"
                           className="h-5 rounded-full px-1.5"
                           variant="soft"
                         >
-                          {total}
+                          {totalGeral}
                         </Badge>
                       )}
                     </div>
@@ -266,17 +310,23 @@ export function Notifications() {
                     )}
                   </div>
                 </div>
-                {itens.length > 0 ? (
+                {lista.length > 0 ? (
                   <div className="custom-scrollbar grow space-y-1 overflow-x-hidden overflow-y-auto p-2">
-                    {itens.map(deInsight).map((item) => (
+                    {lista.map((item) => (
                       <NotificationItem
-                        key={item.id}
+                        key={`${item.tipo}-${item.id}`}
                         data={item}
-                        onArchive={marcarLido}
+                        onArchive={() => arquivar(item)}
                         onOpen={(n) => {
+                          close();
+                          if (n.tipo === "tarefa") {
+                            const aviso = avisos.find((a) => a.id === n.id);
+                            marcarAvisoLido(n.id);
+                            if (aviso) navigate(caminhoDaTarefa(aviso));
+                            return;
+                          }
                           const insight = itens.find((i) => i.id === n.id);
                           marcarLido(n.id);
-                          close();
                           if (insight) abrirDetalhe(insight);
                         }}
                       />
@@ -285,7 +335,7 @@ export function Notifications() {
                 ) : (
                   <Empty />
                 )}
-                {itens.length > 0 && (
+                {lista.length > 0 && (
                   <div className="dark:bg-dark-800 shrink-0 overflow-hidden rounded-b-lg bg-gray-100">
                     <Button
                       className="w-full rounded-t-none"
@@ -367,7 +417,11 @@ function NotificationItem({ data, onOpen, onArchive }: NotificationItemProps) {
           initialColor={data.cor}
           classNames={{ root: "shrink-0", display: "rounded-lg" }}
         >
-          <SparklesIcon className="size-4.5" />
+          {data.tipo === "tarefa" ? (
+            <ClockIcon className="size-4.5" />
+          ) : (
+            <SparklesIcon className="size-4.5" />
+          )}
         </Avatar>
         <div className="min-w-0">
           {data.tipo === "insight" && (
@@ -377,6 +431,15 @@ function NotificationItem({ data, onOpen, onArchive }: NotificationItemProps) {
               className="mb-1 h-5 rounded-full px-2 text-[10px]"
             >
               Insight
+            </Badge>
+          )}
+          {data.tipo === "tarefa" && (
+            <Badge
+              color="warning"
+              variant="soft"
+              className="mb-1 h-5 rounded-full px-2 text-[10px]"
+            >
+              Tarefa
             </Badge>
           )}
           <p className="dark:text-dark-100 truncate font-medium text-gray-800">
@@ -397,13 +460,18 @@ function NotificationItem({ data, onOpen, onArchive }: NotificationItemProps) {
                 Ver insight
               </span>
             )}
+            {data.tipo === "tarefa" && (
+              <span className="text-primary-600 dark:text-primary-400 font-medium">
+                Abrir tarefa
+              </span>
+            )}
           </div>
         </div>
       </button>
       <Button
         variant="flat"
         isIcon
-        onClick={() => onArchive(data.id)}
+        onClick={onArchive}
         title="Marcar como lida"
         aria-label="Marcar como lida"
         className="size-7 shrink-0 rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100"

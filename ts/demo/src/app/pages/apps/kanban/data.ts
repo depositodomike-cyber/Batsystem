@@ -3,6 +3,9 @@ import { COLORS, ColorType } from "@/constants/app";
 import { FaCheckDouble, FaRegClock, FaSpinner } from "react-icons/fa6";
 import type { IconType } from "react-icons";
 import { stringToSlug } from "@/utils/stringToSlug";
+import type { Recorrencia } from "./prazos";
+
+export type { Recorrencia } from "./prazos";
 
 // ----------------------------------------------------------------------
 
@@ -21,6 +24,22 @@ export interface Label {
 /** Prioridade de uma atividade (usada no filtro "Toda prioridade"). */
 export type Priority = "alta" | "media" | "baixa";
 
+/** Rótulo e cores de cada prioridade — cartão, Lista e filtro do To Do. */
+export const PRIORITY_META: Record<
+  Priority,
+  { label: string; dot: string; text: string }
+> = {
+  alta: { label: "Alta", dot: "bg-error", text: "text-error dark:text-error-light" },
+  media: { label: "Média", dot: "bg-warning", text: "text-warning dark:text-warning-light" },
+  baixa: { label: "Baixa", dot: "bg-info", text: "text-info dark:text-info-light" },
+};
+
+export const PRIORITY_OPTIONS: { label: string; value: Priority }[] = [
+  { label: "Alta", value: "alta" },
+  { label: "Média", value: "media" },
+  { label: "Baixa", value: "baixa" },
+];
+
 export interface Task {
   id: string;
   title: string;
@@ -34,7 +53,26 @@ export interface Task {
   members?: Member[];
   attachmentsCount?: number;
   commentsCount?: number;
-  dueDate?: Date;
+  /** Prazo. Volta do localStorage como texto — use `comoData` (prazos.ts). */
+  dueDate?: Date | string;
+  /** Repete ao concluir: nasce uma cópia com o próximo prazo. */
+  recorrencia?: Recorrencia;
+  /** A cópia da próxima ocorrência já foi gerada (evita duplicar). */
+  recorrenciaGerada?: boolean;
+  /** Evento do Google Calendar ligado — o prazo é o fim dele. */
+  agenda?: TarefaAgenda;
+  criadaEm?: string;
+}
+
+/** Evento da agenda ligado a uma tarefa (cópia do essencial). */
+export interface TarefaAgenda {
+  eventoId: string;
+  calendarioId?: string;
+  titulo: string;
+  inicio: string;
+  fim: string;
+  diaInteiro: boolean;
+  link?: string;
 }
 
 export interface Column {

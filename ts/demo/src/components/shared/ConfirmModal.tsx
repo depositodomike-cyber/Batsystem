@@ -184,7 +184,7 @@ function Confirm({
               variant="outlined"
               className="h-9 min-w-[7rem]"
             >
-              Cancel
+              Cancelar
             </Button>
 
             {state === "pending" && (

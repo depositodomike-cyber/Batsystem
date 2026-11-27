@@ -181,6 +181,34 @@ export class SpotifyApiService {
     }
   }
 
+  /**
+   * "Ducking" da palavra de ativação: se há música tocando acima de `pct`,
+   * baixa para `pct` e devolve o volume de antes (o front restaura depois).
+   * Nada tocando, sem aparelho, sem conector ou qualquer falha → não mexe.
+   */
+  async abaixarSeTocando(
+    empresaId: string,
+    usuarioId: string,
+    pct: number,
+  ): Promise<{ abaixou: boolean; volumeAnterior: number | null }> {
+    const nada = { abaixou: false, volumeAnterior: null };
+    try {
+      const data = (await this.chamar(empresaId, usuarioId, 'GET', '/me/player')) as {
+        is_playing?: boolean;
+        device?: Partial<Dispositivo> | null;
+      } | null;
+      const aparelho = data?.device;
+      const antes = aparelho?.volume_percent ?? null;
+      if (!data?.is_playing || !aparelho?.id || aparelho.is_restricted) return nada;
+      if (aparelho.supports_volume === false || antes === null || antes <= pct) return nada;
+      await this.volumeNo(empresaId, usuarioId, aparelho.id, pct);
+      return { abaixou: true, volumeAnterior: antes };
+    } catch (err) {
+      if (!(err instanceof ErroSpotify)) this.logger.warn(`Spotify (abaixar): ${String(err)}`);
+      return nada;
+    }
+  }
+
   /** O que está tocando agora (null = nada tocando ou sem aparelho ativo). */
   async agoraTocando(empresaId: string, usuarioId: string): Promise<AgoraTocando | null> {
     const data = (await this.chamar(empresaId, usuarioId, 'GET', '/me/player')) as {

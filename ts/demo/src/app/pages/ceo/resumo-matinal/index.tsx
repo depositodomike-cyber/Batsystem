@@ -64,6 +64,7 @@ import { useTrilhaSpotify } from "./useTrilhaSpotify";
 import type { SegmentoRoteiro } from "@/services/api/briefing";
 import { AssuntosNoticias } from "./AssuntosNoticias";
 import { Acao, Documentos, Item, LinkExterno, Meta, Secao, SeloNivel } from "./Secoes";
+import { SuasTarefas } from "./SuasTarefas";
 
 type Fase = "carregando" | "preparando" | "pronto" | "erro";
 
@@ -754,6 +755,9 @@ export default function ResumoMatinal() {
                 ))}
               </Secao>
             )}
+
+            {/* Do quadro de Tarefas, calculado aqui (não depende da IA). */}
+            <SuasTarefas en={en} />
 
             {briefing.comunicacoes.length > 0 && (
               <Secao titulo={en ? "Communications" : "Comunicações e pendências"} icone={<EnvelopeIcon />}>

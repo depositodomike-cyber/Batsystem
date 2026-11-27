@@ -37,12 +37,30 @@ import { CenaEsfera, type Alvo } from "./cena";
 import { useThemeContext } from "@/app/contexts/theme/context";
 import { SphereFiltros } from "./SphereFiltros";
 import { buscarTags } from "./busca";
+import {
+  chaveAresta,
+  conectarAlvos,
+  montarAdjacencia,
+  type AlvosFoco,
+} from "../grafo-foco";
 
 export interface ComandosGrafo {
   selecionar: (id: string) => void;
   ligar: (aId: string, bId: string) => void;
   desligar: (aId: string, bId: string) => void;
   reselecionar: (id: string) => void;
+  /**
+   * Marca o que o chat procurou e o caminho entre os itens. Devolve quantos
+   * alvos ficaram marcados (0 = nada disso está nesta visualização).
+   */
+  destacar: (alvos: AlvosFoco) => number;
+  limparDestaque: () => void;
+}
+
+/** Destaque vindo do chat, já em índices da esfera. */
+interface DestaqueEsfera {
+  clusters: Set<number>;
+  conexoes: Set<number>;
 }
 
 const ROTULO_KIND = { pessoa: "Pessoa", projeto: "Projeto", tag: "Tag" } as const;
@@ -73,7 +91,10 @@ export default function KnowledgeSphere({
   onAbrirNota,
   comandosRef,
   tipRef,
+  onDestaqueLimpo,
 }: {
+  /** O destaque do chat foi desfeito por um clique na esfera. */
+  onDestaqueLimpo?: () => void;
   graph: Graph;
   categorias: CategoriasDoVault;
   /** Paths de todas as notas do inventário. */
@@ -116,10 +137,28 @@ export default function KnowledgeSphere({
   const [selecionado, setSelecionado] = useState(-1);
   const selIdRef = useRef<string | null>(null);
 
-  const buscaSet = useMemo(
-    () => new Set(busca.trim() ? buscarTags(esfera.clusters, busca) : []),
-    [esfera, busca],
+  // Os índices do destaque valem para a esfera em que foram calculados:
+  // remontou, o destaque antigo simplesmente deixa de valer.
+  const [destaqueBruto, setDestaqueBruto] = useState<
+    (DestaqueEsfera & { esfera: Esfera }) | null
+  >(null);
+  const destaque = destaqueBruto?.esfera === esfera ? destaqueBruto : null;
+  const setDestaque = useCallback(
+    (d: DestaqueEsfera | null) =>
+      setDestaqueBruto(d ? { ...d, esfera: esferaRef.current } : null),
+    [],
   );
+  const destaqueRef = useRef(destaque);
+  destaqueRef.current = destaque;
+  const onDestaqueLimpoRef = useRef(onDestaqueLimpo);
+  onDestaqueLimpoRef.current = onDestaqueLimpo;
+
+  // Busca da lateral + o que o chat procurou: os dois acendem do mesmo jeito.
+  const buscaSet = useMemo(() => {
+    const s = new Set(busca.trim() ? buscarTags(esfera.clusters, busca) : []);
+    destaque?.clusters.forEach((i) => s.add(i));
+    return s;
+  }, [esfera, busca, destaque]);
 
   // Estado visual completo num ref: o hover muda a cada movimento do mouse e
   // não pode passar por setState (re-render a 60 Hz).
@@ -136,6 +175,7 @@ export default function KnowledgeSphere({
     tipos,
     busca: buscaSet,
     selecionado,
+    caminho: destaque?.conexoes,
   };
   const intensRef = useRef<Float32Array | null>(null);
 
@@ -150,7 +190,7 @@ export default function KnowledgeSphere({
     cena.setIntensidades(intensidades(e, st, intensRef.current));
     cena.setConexoes(
       conexoesVisiveis(e, st),
-      st.selecionado >= 0 || st.hover >= 0,
+      st.selecionado >= 0 || st.hover >= 0 || !!st.caminho?.size,
     );
   }, []);
 
@@ -206,6 +246,10 @@ export default function KnowledgeSphere({
     (ci: number) => {
       const c = esferaRef.current.clusters[ci];
       if (!c) return;
+      if (destaqueRef.current) {
+        setDestaque(null);
+        onDestaqueLimpoRef.current?.();
+      }
       // Um cluster escondido pelos filtros volta a aparecer quando é escolhido.
       if (!clusterVisivel(c, estadoRef.current)) {
         setIsoladas(new Set());
@@ -216,7 +260,7 @@ export default function KnowledgeSphere({
       onSelecao(montarSelecao(ci));
       cenaRef.current?.focar(c.centro, c.raio);
     },
-    [montarSelecao, onSelecao],
+    [montarSelecao, onSelecao, setDestaque],
   );
 
   const limpar = useCallback(() => {
@@ -411,7 +455,7 @@ export default function KnowledgeSphere({
 
   useEffect(() => {
     aplicar();
-  }, [aplicar, esfera, isoladas, tipos, buscaSet, selecionado]);
+  }, [aplicar, esfera, isoladas, tipos, buscaSet, selecionado, destaque]);
 
   useEffect(() => {
     cenaRef.current?.setCores(paleta);
@@ -466,11 +510,79 @@ export default function KnowledgeSphere({
         }
         aplicar();
       },
+      destacar({ notas, entidades }) {
+        const e = esferaRef.current;
+        const porId = new Map(e.clusters.map((c, i) => [c.id, i]));
+        const alvos = new Set<number>();
+        for (const id of entidades) {
+          const ci = porId.get(id);
+          if (ci !== undefined) alvos.add(ci);
+        }
+        // Nota não é cluster: acende o próprio (pessoa) ou as entidades que a
+        // mencionam — as mais recorrentes, no máximo três.
+        for (const p of notas) {
+          const proprio = e.clusters.findIndex((c) => c.notaPath === p);
+          if (proprio >= 0) {
+            alvos.add(proprio);
+            continue;
+          }
+          e.clusters
+            .map((c, i) => ({ c, i }))
+            .filter(({ c }) => c.conteudos.includes(p))
+            .sort((a, b) => b.c.conteudos.length - a.c.conteudos.length)
+            .slice(0, 3)
+            .forEach(({ i }) => alvos.add(i));
+        }
+        if (!alvos.size) return 0;
+        // O que foi procurado aparece mesmo com filtros ligados.
+        setIsoladas(new Set());
+        setTipos((t) => {
+          const n = { ...t };
+          alvos.forEach((ci) => (n[e.clusters[ci].kind] = true));
+          return n;
+        });
+        const ids = e.clusters.map((c) => c.id);
+        const adj = montarAdjacencia(
+          ids,
+          e.conexoes.map((x) => [ids[x.a], ids[x.b]] as const),
+        );
+        const { nos, arestas } = conectarAlvos(
+          adj,
+          [...alvos].map((ci) => ids[ci]),
+        );
+        const clusters = new Set([...nos].map((id) => porId.get(id)!));
+        const conexoes = new Set<number>();
+        e.conexoes.forEach((x, i) => {
+          if (arestas.has(chaveAresta(ids[x.a], ids[x.b]))) conexoes.add(i);
+        });
+        selIdRef.current = null;
+        setSelecionado(-1);
+        onSelecao(null);
+        setDestaque({ clusters, conexoes });
+        // Câmera no centro do conjunto; espalhado demais, visão geral.
+        const membros = [...clusters].map((ci) => e.clusters[ci]);
+        const centro = [0, 1, 2].map(
+          (k) => membros.reduce((s, c) => s + c.centro[k], 0) / membros.length,
+        ) as [number, number, number];
+        const espalhamento = Math.max(
+          ...membros.map(
+            (c) => Math.hypot(...c.centro.map((v, k) => v - centro[k])) + c.raio,
+          ),
+        );
+        if (Math.hypot(...centro) < 1 || espalhamento > 8)
+          cenaRef.current?.focar(null);
+        else cenaRef.current?.focar(centro, Math.max(1, espalhamento / 3));
+        return alvos.size;
+      },
+      limparDestaque() {
+        setDestaque(null);
+        cenaRef.current?.focar(null);
+      },
     };
     return () => {
       comandosRef.current = null;
     };
-  }, [aplicar, comandosRef, montarSelecao, onSelecao, selecionarCluster]);
+  }, [aplicar, comandosRef, montarSelecao, onSelecao, selecionarCluster, setDestaque]);
 
   // ---- Contagens para os toggles ----
   const contagemTipos = useMemo(() => {

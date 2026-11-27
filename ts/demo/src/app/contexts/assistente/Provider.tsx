@@ -20,6 +20,8 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  fonteLabel,
+  fonteUrl,
   perguntarPromptApi,
   type HistoricoTurno,
   type MencaoAgente,
@@ -46,7 +48,7 @@ import {
 } from "@/services/api/orquestrador";
 import { bloqueioDoErro } from "@/services/api/aiModo";
 import { coletarReferencia } from "@/services/referencia";
-import { marcarBuscaMemoria } from "@/utils/memoriaBusca";
+import { focarMemoria, marcarBuscaMemoria } from "@/utils/memoriaBusca";
 import { useConversasContext } from "@/app/contexts/conversas/context";
 import { useAgentes } from "@/app/contexts/agentes/context";
 import { useRepositorioAtivo } from "@/app/pages/prototypes/contas/model/context";
@@ -640,6 +642,28 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
   const carregarAbertas = useCallback(async () => {
     setAbertas(await listarAbertasApi());
   }, []);
+
+  // Ao terminar uma resposta da memória, avisa o Grafo/Knowledge Sphere do que
+  // foi procurado (a pergunta e as notas usadas) para marcar na tela. Só dispara
+  // na transição pendente → pronto: reabrir uma conversa antiga não acende nada.
+  const aguardandoRespostaRef = useRef(false);
+  useEffect(() => {
+    if (conversa.some((t) => t.pendente)) {
+      aguardandoRespostaRef.current = true;
+      return;
+    }
+    if (!aguardandoRespostaRef.current) return;
+    aguardandoRespostaRef.current = false;
+    let i = conversa.length - 1;
+    while (i > 0 && conversa[i].continuacao) i--;
+    const doPedido = conversa.slice(Math.max(0, i));
+    if (!doPedido.length || doPedido.every((t) => t.origem === "web")) return;
+    const titulos = doPedido
+      .flatMap((t) => t.fontes)
+      .filter((f) => !fonteUrl(f))
+      .map(fonteLabel);
+    focarMemoria({ titulos, consulta: doPedido[0].pergunta });
+  }, [conversa]);
 
   // Ao abrir o painel: o usuário pode ter saído no meio de uma execução.
   useEffect(() => {

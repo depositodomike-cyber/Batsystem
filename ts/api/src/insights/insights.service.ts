@@ -11,6 +11,7 @@ import {
   buildInsightsUser,
   MAX_INSIGHTS_PADRAO,
   parseInsights,
+  type AgendaSugerida,
   type InsightGerado,
 } from './insights.prompts';
 import { DirecionamentosService } from './direcionamentos.service';
@@ -40,6 +41,10 @@ export interface InsightDto {
   origem: string;
   /** Direcionamento a que o insight se relaciona, se ainda existir. */
   direcionamento?: { id: string; nome: string };
+  /** Tarefa que a IA sugere criar a partir do insight (título pronto). */
+  tarefaSugerida?: { titulo: string };
+  /** Evento de agenda que a IA sugere marcar (exclusivo com a tarefa). */
+  agendaSugerida?: AgendaSugerida;
   /** Feedback do usuário que fez a leitura (só na listagem da página). */
   meuFeedback?: InsightFeedbackResumo;
 }
@@ -66,8 +71,16 @@ type InsightComRelacoes = Omit<Insight, 'analise' | 'evidencias'> & {
   feedbacks?: { util: boolean; motivo: InsightFeedbackMotivo | null }[];
 };
 
+/** Coluna JSON → AgendaSugerida (só se tiver o título; o parse já validou o resto). */
+function agendaDoBanco(v: unknown): AgendaSugerida | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Partial<AgendaSugerida>;
+  return typeof o.titulo === 'string' && o.titulo ? (o as AgendaSugerida) : null;
+}
+
 function toDto(i: InsightComRelacoes): InsightDto {
   const fb = i.feedbacks?.[0];
+  const agenda = agendaDoBanco(i.agendaSugerida);
   return {
     id: i.id,
     titulo: i.titulo,
@@ -79,6 +92,10 @@ function toDto(i: InsightComRelacoes): InsightDto {
     criadoEm: i.criadoEm.toISOString(),
     origem: i.origem,
     ...(i.direcionamento ? { direcionamento: i.direcionamento } : {}),
+    ...(i.tarefaSugerida
+      ? { tarefaSugerida: { titulo: i.tarefaSugerida } }
+      : {}),
+    ...(agenda ? { agendaSugerida: agenda } : {}),
     ...(fb
       ? { meuFeedback: { util: fb.util, ...(fb.motivo ? { motivo: fb.motivo } : {}) } }
       : {}),
@@ -278,6 +295,12 @@ export class InsightsService {
             : {}),
           ...(it.analise ? { analise: it.analise } : {}),
           ...(it.evidencias?.length ? { evidencias: it.evidencias } : {}),
+          ...(it.tarefaSugerida
+            ? { tarefaSugerida: it.tarefaSugerida.titulo }
+            : {}),
+          ...(it.agendaSugerida
+            ? { agendaSugerida: { ...it.agendaSugerida } }
+            : {}),
         },
         omit: OMIT_DETALHE,
         include: INCLUDE_DIRECIONAMENTO,

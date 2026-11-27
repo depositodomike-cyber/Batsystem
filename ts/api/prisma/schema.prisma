@@ -1047,7 +1047,14 @@ model Insight {
   /// Trechos LITERAIS do material de origem que sustentam o insight. O parse
   /// descarta qualquer trecho que não apareça no material — nunca inventado.
   evidencias       String[]          @default([])
-  criadoEm         DateTime          @default(now())
+  /// Título da tarefa que a IA sugere criar a partir do insight (To-Do).
+  /// Nulo quando o insight não pede ação concreta.
+  tarefaSugerida   String?
+  /// Evento de agenda que a IA sugere marcar: { titulo, inicio?, duracaoMin?,
+  /// participantes? } (ver AgendaSugerida em insights.prompts.ts). Exclusivo
+  /// com tarefaSugerida. Nulo quando não há compromisso a marcar.
+  agendaSugerida   Json?
+  criadoEm        DateTime          @default(now())
 
   empresa        Empresa                @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   direcionamento InsightDirecionamento? @relation(fields: [direcionamentoId], references: [id], onDelete: SetNull)

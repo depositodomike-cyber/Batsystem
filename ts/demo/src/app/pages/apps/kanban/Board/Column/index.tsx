@@ -225,8 +225,11 @@ export function Column({ data, tasks }: ColumnProps) {
                 <FaListCheck className="size-4" />
               )}
             </Avatar>
-            <span className="dark:text-dark-100 truncate text-base text-gray-800">
+            <span className="dark:text-dark-100 truncate text-sm font-semibold text-gray-800">
               {name}
+            </span>
+            <span className="dark:text-dark-300 text-tiny shrink-0 text-gray-400">
+              {tasksIdList.length}
             </span>
           </div>
           <ActionMenu columnId={id} />
@@ -241,20 +244,13 @@ export function Column({ data, tasks }: ColumnProps) {
               return <TaskCard data={task} columnData={data} key={taskId} />;
             })
           ) : (
-            <div>
-              <div className="flex flex-col items-center justify-center gap-2 py-10">
-                <div className="dark:text-dark-300 flex items-center gap-2 text-gray-600">
-                  <span className="text-xl">👀</span>
-                  <span className="text-lg">Sem atividades</span>
-                </div>
-                <button
-                  onClick={() => addTaskBtnRef?.current?.click()}
-                  className="dark:text-dark-300 text-center text-sm text-gray-400"
-                >
-                  Adicione atividades aqui para começar
-                </button>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => addTaskBtnRef?.current?.click()}
+              className="dark:border-dark-500 dark:text-dark-300 dark:hover:border-dark-400 text-xs-plus w-full rounded-lg border border-dashed border-gray-300 py-6 text-center text-gray-400 transition-colors hover:border-gray-400"
+            >
+              Sem atividades
+            </button>
           )}
         </ScrollShadow>
 

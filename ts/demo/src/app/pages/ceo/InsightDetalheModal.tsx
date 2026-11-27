@@ -17,8 +17,11 @@ import {
   ArrowTopRightOnSquareIcon,
   CalendarDaysIcon,
   ChatBubbleLeftRightIcon,
+  CheckIcon,
+  ClipboardDocumentCheckIcon,
   HandThumbDownIcon,
   HandThumbUpIcon,
+  PlusIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -35,11 +38,14 @@ import {
   type Insight,
   type InsightCor,
   type InsightDetalhe,
+  type AcaoSugeridaEvento,
   type AcaoSugeridaReuniao,
   type InsightFeedback,
 } from "@/app/data/insights";
 import { buscarInsightApi } from "@/services/api/insights";
 import { useConversarSobreInsight } from "./useConversarSobreInsight";
+import { criarTarefaDoInsight } from "./criarTarefaDoInsight";
+import { quandoSugerido, useAgendarDoInsight } from "./agendarDoInsight";
 
 // ----------------------------------------------------------------------
 
@@ -178,10 +184,10 @@ export function InsightDetalheModal({
             <DialogPanel
               className={clsx(
                 "dark:bg-dark-700 flex h-full w-full flex-col overflow-hidden bg-white shadow-xl sm:h-auto sm:max-h-[90vh] sm:rounded-2xl",
-                alvo?.acaoSugerida ? "max-w-xl" : "max-w-3xl",
+                alvo?.acaoSugerida?.tipo === "reuniao" ? "max-w-xl" : "max-w-3xl",
               )}
             >
-              {alvo?.acaoSugerida ? (
+              {alvo?.acaoSugerida?.tipo === "reuniao" ? (
                 <DetalheComReuniao
                   insight={alvo}
                   acao={alvo.acaoSugerida}
@@ -235,6 +241,20 @@ export function InsightDetalheModal({
                         {alvo.descricao}
                       </p>
                     </Secao>
+
+                    {alvo.acaoSugerida?.tipo === "tarefa" && (
+                      <AcaoTarefa
+                        key={alvo.id}
+                        titulo={alvo.acaoSugerida.titulo}
+                      />
+                    )}
+                    {alvo.acaoSugerida?.tipo === "evento" && (
+                      <AcaoEvento
+                        key={alvo.id}
+                        acao={alvo.acaoSugerida}
+                        insight={alvo}
+                      />
+                    )}
 
                     {carga.estado === "carregando" ? (
                       <div className="space-y-2" aria-busy="true" aria-live="polite">
@@ -532,6 +552,129 @@ function DetalheComReuniao({
         </div>
       </div>
     </>
+  );
+}
+
+// ----------------------------------------------------------------------
+// "Ação sugerida" do tipo TAREFA (vem da IA): título pronto + botão que cria
+// a tarefa de verdade no To-Do. Depois de criada, o botão vira confirmação
+// para não duplicar com um segundo clique.
+
+function AcaoTarefa({ titulo }: { titulo: string }) {
+  const [criada, setCriada] = useState(false);
+  return (
+    <Secao titulo="Ação sugerida">
+      <div className="border-primary-200 bg-primary-50/60 dark:border-primary-500/30 dark:bg-primary-500/10 flex flex-wrap items-center gap-3 rounded-xl border p-4">
+        <span className="bg-primary-100 text-primary-600 dark:bg-primary-500/20 dark:text-primary-300 grid size-9 shrink-0 place-items-center rounded-lg">
+          <ClipboardDocumentCheckIcon className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="dark:text-dark-300 text-xs text-gray-500">Tarefa sugerida</p>
+          <p className="dark:text-dark-50 text-sm font-semibold text-gray-800">
+            {titulo}
+          </p>
+        </div>
+        <Button
+          color="primary"
+          variant={criada ? "soft" : "filled"}
+          disabled={criada}
+          className="h-8 gap-1.5 rounded-lg text-xs"
+          onClick={() => {
+            if (criarTarefaDoInsight(titulo)) setCriada(true);
+          }}
+        >
+          {criada ? (
+            <>
+              <CheckIcon className="size-4" />
+              Tarefa criada
+            </>
+          ) : (
+            <>
+              <PlusIcon className="size-4" />
+              Criar tarefa
+            </>
+          )}
+        </Button>
+      </div>
+    </Secao>
+  );
+}
+
+// ----------------------------------------------------------------------
+// "Ação sugerida" do tipo EVENTO (vem da IA): o compromisso proposto + botão
+// "Agendar", que abre o formulário da Agenda já preenchido. O evento só é
+// criado quando a pessoa confirma no formulário.
+
+function AcaoEvento({
+  acao,
+  insight,
+}: {
+  acao: AcaoSugeridaEvento;
+  insight: Insight;
+}) {
+  const { abrir, abrindo, criado, formulario } = useAgendarDoInsight(acao, insight);
+  const quando = quandoSugerido(acao);
+  const detalhes = [
+    quando,
+    acao.duracaoMin ? `${acao.duracaoMin} min` : null,
+  ].filter(Boolean);
+  return (
+    <Secao titulo="Ação sugerida">
+      <div className="border-primary-200 bg-primary-50/60 dark:border-primary-500/30 dark:bg-primary-500/10 flex flex-wrap items-center gap-3 rounded-xl border p-4">
+        <span className="bg-primary-100 text-primary-600 dark:bg-primary-500/20 dark:text-primary-300 grid size-9 shrink-0 place-items-center rounded-lg">
+          <CalendarDaysIcon className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="dark:text-dark-300 text-xs text-gray-500">
+            Evento sugerido{detalhes.length ? ` · ${detalhes.join(" · ")}` : ""}
+          </p>
+          <p className="dark:text-dark-50 text-sm font-semibold text-gray-800">
+            {acao.titulo}
+          </p>
+          {acao.participantes?.length ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {acao.participantes.map((p) => (
+                <span
+                  key={p}
+                  className="dark:border-dark-500 dark:bg-dark-700 dark:text-dark-100 rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-xs text-gray-700"
+                >
+                  {p}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        {criado ? (
+          criado.link ? (
+            <a
+              href={criado.link}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary-600 dark:text-primary-400 inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
+            >
+              <CheckIcon className="size-4" />
+              Evento criado · abrir
+            </a>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              <CheckIcon className="size-4" />
+              Evento criado
+            </span>
+          )
+        ) : (
+          <Button
+            color="primary"
+            disabled={abrindo}
+            className="h-8 gap-1.5 rounded-lg text-xs"
+            onClick={() => void abrir()}
+          >
+            <CalendarDaysIcon className="size-4" />
+            {abrindo ? "Abrindo agenda…" : "Agendar"}
+          </Button>
+        )}
+      </div>
+      {formulario}
+    </Secao>
   );
 }
 

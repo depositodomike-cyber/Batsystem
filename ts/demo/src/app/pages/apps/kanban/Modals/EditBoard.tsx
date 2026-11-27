@@ -23,11 +23,11 @@ import { colors } from "../data";
 // ----------------------------------------------------------------------
 
 const schema = Yup.object({
-  name: Yup.string().required("Please enter the name of board"),
+  name: Yup.string().required("Informe o nome do quadro"),
   columns: Yup.array().of(
     Yup.object().shape({
-      name: Yup.string().required("Please enter the name of column"),
-      color: Yup.string().required("Please select a color").oneOf(colors),
+      name: Yup.string().required("Informe o nome da etapa"),
+      color: Yup.string().required("Escolha uma cor").oneOf(colors),
     }),
   ),
   isPrivate: Yup.bool(),
@@ -76,7 +76,7 @@ export function EditBoard({
             as="h3"
             className="dark:text-dark-100 text-lg text-gray-800"
           >
-            Edit Board
+            Editar quadro
           </DialogTitle>
           <EditBoardForm close={close} />
         </div>
@@ -123,16 +123,16 @@ function EditBoardForm({ close }: { close: () => void }) {
     <form className="pt-4" onSubmit={handleSubmit(onSubmit)} autoComplete="off">
       <Input
         {...register("name")}
-        label="Board Name:"
+        label="Nome do quadro:"
         error={errors?.name?.message}
-        placeholder="Enter Board Name"
+        placeholder="Nome do quadro"
       />
       <ul className="mt-4 flex flex-col">
         {fields.map((item, index) => (
           <li key={item.id}>
             <Input
-              label="Column name:"
-              placeholder="Enter Column Name"
+              label="Etapa:"
+              placeholder="Nome da etapa"
               {...register(`columns.${index}.name`)}
               error={errors?.columns?.[index]?.name?.message}
               id={`new-board-columns.${index}.name`}
@@ -183,18 +183,18 @@ function EditBoardForm({ close }: { close: () => void }) {
           variant="outlined"
           onClick={() => append({ name: "", color: "neutral" })}
         >
-          Add Column
+          Adicionar etapa
         </Button>
       </ul>
       <div className="mt-4">
-        <Switch label="Private Board" {...register("isPrivate")} />
+        <Switch label="Quadro privado" {...register("isPrivate")} />
       </div>
       <div className="mt-6 flex justify-end gap-4">
         <Button onClick={close} variant="flat" className="min-w-[8rem]">
-          Cancel
+          Cancelar
         </Button>
         <Button type="submit" color="primary" className="min-w-[8rem]">
-          Update Board
+          Salvar
         </Button>
       </div>
     </form>

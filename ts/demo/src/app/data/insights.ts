@@ -45,11 +45,43 @@ export interface Insight extends PersonalInsight {
   /** O "Este insight foi útil?" do próprio usuário. */
   meuFeedback?: InsightFeedback;
   /**
-   * Ação que a IA sugere a partir do insight (hoje: marcar uma reunião). Com
-   * ela, o modal de detalhe mostra o bloco "Ação sugerida" e o rodapé de
-   * agendamento no lugar do feedback.
+   * Ação que a IA sugere a partir do insight. "reuniao" (exemplo do
+   * protótipo) troca o modal pela variante de agendamento; "tarefa" (vem da
+   * API, `tarefaSugerida`) mostra o bloco "Ação sugerida" com o botão que
+   * cria a tarefa de verdade no To-Do.
    */
-  acaoSugerida?: AcaoSugeridaReuniao;
+  acaoSugerida?: AcaoSugerida;
+}
+
+export type AcaoSugerida =
+  | AcaoSugeridaReuniao
+  | AcaoSugeridaTarefa
+  | AcaoSugeridaEvento;
+
+/**
+ * Evento de agenda sugerido pela IA (vem da API, `agendaSugerida`). Abre o
+ * formulário de evento da Agenda já preenchido; nada é criado sem a pessoa
+ * confirmar.
+ */
+export interface AcaoSugeridaEvento {
+  tipo: "evento";
+  titulo: string;
+  /** "YYYY-MM-DD" ou "YYYY-MM-DDTHH:mm" (hora local), só se o material trouxer. */
+  inicio?: string;
+  duracaoMin?: number;
+  /** Nomes como aparecem no material (não são e-mails). */
+  participantes?: string[];
+}
+
+export interface AcaoSugeridaTarefa {
+  tipo: "tarefa";
+  /** Título pronto da tarefa (curto, imperativo). */
+  titulo: string;
+}
+
+/** Título da tarefa sugerida pela IA, quando houver. */
+export function tarefaSugeridaDe(i: Pick<Insight, "acaoSugerida">): string | null {
+  return i.acaoSugerida?.tipo === "tarefa" ? i.acaoSugerida.titulo : null;
 }
 
 export interface AcaoSugeridaReuniao {

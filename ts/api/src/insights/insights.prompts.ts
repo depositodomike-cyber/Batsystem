@@ -28,12 +28,104 @@ export interface InsightGerado {
   analise?: string;
   /** Trechos LITERAIS do material — só os que foram encontrados nele. */
   evidencias?: string[];
+  /** Tarefa que a IA sugere criar a partir do insight (título pronto). */
+  tarefaSugerida?: { titulo: string };
+  /**
+   * Evento de agenda que a IA sugere marcar. Exclusivo com `tarefaSugerida`:
+   * vindo os dois, fica o evento (o parse descarta a tarefa).
+   */
+  agendaSugerida?: AgendaSugerida;
+}
+
+export interface AgendaSugerida {
+  titulo: string;
+  /** "YYYY-MM-DD" ou "YYYY-MM-DDTHH:mm" (hora local, sem fuso) — só se o material trouxer a data. */
+  inicio?: string;
+  duracaoMin?: number;
+  /** Nomes como aparecem no material (não são e-mails). */
+  participantes?: string[];
 }
 
 /** Teto de trechos de evidência por insight. */
 export const MAX_EVIDENCIAS = 3;
 const MAX_ANALISE = 4000;
 const MAX_EVIDENCIA = 400;
+/** Teto do título da tarefa sugerida (o To-Do é um card curto). */
+export const MAX_TAREFA_TITULO = 120;
+
+/**
+ * Título da tarefa sugerida: aceita { titulo } (formato pedido) ou uma string
+ * solta; limpa aspas e pontuação final e trunca em MAX_TAREFA_TITULO.
+ * Vazio = sem tarefa.
+ */
+function tituloTarefa(v: unknown): string | null {
+  const bruto =
+    typeof v === 'string'
+      ? v
+      : v && typeof v === 'object'
+        ? (v as Record<string, unknown>).titulo
+        : null;
+  if (typeof bruto !== 'string') return null;
+  const t = bruto
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^["“'‘]+|["”'’]+$/g, '')
+    .replace(/[.;:]+$/, '')
+    .trim();
+  if (!t) return null;
+  return t.length > MAX_TAREFA_TITULO
+    ? t.slice(0, MAX_TAREFA_TITULO - 1).trimEnd() + '…'
+    : t;
+}
+
+/** Limites do evento sugerido. */
+export const DURACAO_EVENTO_MIN = 5;
+export const DURACAO_EVENTO_MAX = 480;
+export const MAX_PARTICIPANTES_EVENTO = 10;
+const MAX_PARTICIPANTE = 80;
+const INICIO_EVENTO = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/;
+
+/** Data/hora local válida no calendário (rejeita 2026-02-30, 25:00 etc.). */
+function inicioEvento(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(' ', 'T').slice(0, 16);
+  const m = INICIO_EVENTO.exec(s);
+  if (!m) return null;
+  const [ano, mes, dia, h, min] = m.slice(1).map((x) => (x == null ? null : Number(x)));
+  const d = new Date(Date.UTC(ano!, mes! - 1, dia!));
+  if (d.getUTCMonth() !== mes! - 1 || d.getUTCDate() !== dia!) return null;
+  if (h != null && (h > 23 || min! > 59)) return null;
+  return s;
+}
+
+/**
+ * Evento sugerido: exige título; o resto entra só se for válido (data real,
+ * duração inteira dentro dos limites, nomes curtos e sem repetição).
+ */
+function agendaSugerida(v: unknown): AgendaSugerida | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const titulo = tituloTarefa(o.titulo);
+  if (!titulo) return null;
+  const inicio = inicioEvento(o.inicio);
+  const dur = Number(o.duracaoMin);
+  const duracaoMin =
+    Number.isFinite(dur) && dur >= DURACAO_EVENTO_MIN
+      ? Math.min(Math.round(dur), DURACAO_EVENTO_MAX)
+      : null;
+  const participantes = (Array.isArray(o.participantes) ? o.participantes : [])
+    .filter((p): p is string => typeof p === 'string')
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter((p) => p.length > 0 && p.length <= MAX_PARTICIPANTE)
+    .filter((p, i, arr) => arr.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i)
+    .slice(0, MAX_PARTICIPANTES_EVENTO);
+  return {
+    titulo,
+    ...(inicio ? { inicio } : {}),
+    ...(duracaoMin ? { duracaoMin } : {}),
+    ...(participantes.length ? { participantes } : {}),
+  };
+}
 
 /**
  * Localiza o trecho no material tolerando só caixa, espaços e o tipo de aspas,
@@ -136,6 +228,8 @@ Para CADA insight defina:
     - "light"     = Para refletir (observação sem urgência).
 - "liderado": OPCIONAL — nome da pessoa (contato, parte envolvida) a que o insight se refere, EXATAMENTE como aparece no material; use "Todos" quando o sinal disser respeito ao contexto geral ou a todas as pessoas envolvidas; OMITA o campo se for um insight sobre o próprio dono ou se não houver pessoa clara. Nunca invente nomes.
 - "analise": OPCIONAL — a análise completa, em 1 a 3 parágrafos curtos (separe parágrafos com uma linha em branco): o padrão identificado, o que mudou, quem está envolvido, possíveis relações e as LIMITAÇÕES da análise. Use só o que está no material; se não houver nada a acrescentar ao que a descrição já diz, OMITA o campo.
+- "tarefaSugerida": OPCIONAL — { "titulo": "..." } quando o insight pedir uma AÇÃO CONCRETA que o dono pode executar: título curto e imperativo (máx. 12 palavras, começando por verbo, ex.: "Renegociar prazo do contrato com a Acme"). OMITA quando o insight for só para refletir/acompanhar ou quando não houver ação clara — não force tarefa em todo insight.
+- "agendaSugerida": OPCIONAL — { "titulo": "...", "inicio": "...", "duracaoMin": 30, "participantes": ["..."] } quando a ação concreta for um COMPROMISSO DE AGENDA: uma reunião, call ou alinhamento com pessoas, ou um prazo com data marcada. "titulo" curto (máx. 10 palavras). "inicio" SÓ se o material trouxer a data explicitamente, no formato "AAAA-MM-DD" ou "AAAA-MM-DDTHH:mm" (hora local) — nunca deduza nem invente data; omita na dúvida. "duracaoMin" opcional (inteiro, ex.: 30). "participantes" opcional, com os nomes EXATAMENTE como aparecem no material. Use NO MÁXIMO UMA ação por insight: "agendaSugerida" OU "tarefaSugerida", nunca as duas.
 - "evidencias": OPCIONAL — até ${MAX_EVIDENCIAS} trechos curtos COPIADOS LITERALMENTE do material (palavra por palavra, sem parafrasear, sem reticências) que sustentam o insight. Trecho que não estiver no material será descartado. OMITA se não houver trecho claro.
 
 REGRAS ESTRITAS: gere de 1 a ${max} insights, do mais relevante para o menos. Seja fiel ao material — NÃO invente fatos, números, nomes ou decisões que não estejam nele. Se o material for pobre, gere menos insights (mínimo 1) em vez de inventar.
@@ -143,7 +237,7 @@ REGRAS ESTRITAS: gere de 1 a ${max} insights, do mais relevante para o menos. Se
 CORRELAÇÃO NÃO É CAUSALIDADE: só afirme que algo causa outra coisa quando o material trouxer evidência disso. Quando houver apenas associação, use formulações como "possível relação", "aparece associado a", "foi identificado junto a" ou "pode merecer investigação".${blocoDirecionadores(direcionamentos)}
 
 Responda SOMENTE com JSON válido (sem cercas de código, sem texto fora do JSON), no formato:
-{ "insights": [ { "titulo": "...", "descricao": "...", "tipo": "...", "severidade": "warning", "liderado": "Nome ou Todos (opcional)", "analise": "... (opcional)", "evidencias": ["trecho literal (opcional)"]${exemploDirecionamento} } ] }`;
+{ "insights": [ { "titulo": "...", "descricao": "...", "tipo": "...", "severidade": "warning", "liderado": "Nome ou Todos (opcional)", "analise": "... (opcional)", "evidencias": ["trecho literal (opcional)"], "tarefaSugerida": { "titulo": "Verbo + ação (opcional)" }, "agendaSugerida": { "titulo": "... (opcional; nunca junto com tarefaSugerida)", "inicio": "AAAA-MM-DDTHH:mm (opcional)", "duracaoMin": 30, "participantes": ["Nome"] }${exemploDirecionamento} } ] }`;
 }
 
 export function buildInsightsUser(
@@ -221,6 +315,9 @@ export function parseInsights(
       .filter((e): e is string => e !== null)
       .filter((e, i, arr) => arr.indexOf(e) === i)
       .slice(0, MAX_EVIDENCIAS);
+    // No máximo uma ação: com evento válido, a tarefa é descartada.
+    const agenda = agendaSugerida(o.agendaSugerida);
+    const tarefaTitulo = agenda ? null : tituloTarefa(o.tarefaSugerida);
     const direcionamentoId = idPorRef.get(
       String(o.direcionamento ?? '').trim().toUpperCase(),
     );
@@ -234,6 +331,8 @@ export function parseInsights(
       ...(direcionamentoId ? { direcionamentoId } : {}),
       ...(analise ? { analise: analise.slice(0, MAX_ANALISE) } : {}),
       ...(evidencias.length > 0 ? { evidencias } : {}),
+      ...(tarefaTitulo ? { tarefaSugerida: { titulo: tarefaTitulo } } : {}),
+      ...(agenda ? { agendaSugerida: agenda } : {}),
     });
   }
   return out.slice(0, max);

@@ -305,7 +305,7 @@ export const TEMPORARILY_DISABLED: Record<TemporarilyDisabledFeature, boolean> =
     // true = NotaMemoriaModal só-leitura: sem o seletor "Editar / Ler", sem a
     // caixa de edição e sem "Salvar", só a nota renderizada. Vale para os dois
     // caminhos que abrem o modal (grafo e lista do Repositório).
-    memoryNoteEditing: true,
+    memoryNoteEditing: false,
     rulesCorporatePin: true,
     // true = o botão "Enviar para o grupo" SOME das 15 telas do AI Studio que o
     // usam (Apresentação, Ata, Artigo, Análise, Carrossel, Cortes, Vídeo,

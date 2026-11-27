@@ -19,7 +19,7 @@ export function TitleField({
     <Textarea
       {...register("title")}
       error={error}
-      placeholder="Task Title"
+      placeholder="Título da atividade"
       classNames={{
         root: "-mx-1 -mt-0.5 flex-1",
         error: "px-1",
@@ -31,7 +31,7 @@ export function TitleField({
       rows={1}
       description={
         <div className="-mt-1 px-1">
-          in list <span className="font-semibold">{listName}</span>
+          na etapa <span className="font-semibold">{listName}</span>
         </div>
       }
     />

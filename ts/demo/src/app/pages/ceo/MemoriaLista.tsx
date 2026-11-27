@@ -12,6 +12,7 @@ import {
   ArrowPathIcon,
   ChartBarIcon,
   ChatBubbleLeftRightIcon,
+  DocumentPlusIcon,
   DocumentTextIcon,
   EnvelopeIcon,
   FilmIcon,
@@ -34,6 +35,13 @@ import { getCurrentProduct } from "@/app/navigation/ceoOs";
 import { useRepositorioAtivo } from "@/app/pages/prototypes/contas/model/context";
 import { syncVault } from "@/services/api/vault";
 import { NotaMemoriaModal } from "./NotaMemoriaModal";
+import {
+  AcoesArquivoMenu,
+  useArquivoCrud,
+  type AcaoArquivo,
+  type ArquivoAlvo,
+} from "./repositorio-crud/ArquivoCrud";
+import { memoriaVaultSupported } from "@/utils/memoriaVault";
 import { RepositorioViewSelect } from "./RepositorioViewSelect";
 import { AdicionarAoRepositorio } from "./drive/AdicionarAoRepositorio";
 import { EVENTO_REPOSITORIO_ATUALIZADO } from "./drive/importacao";
@@ -108,6 +116,18 @@ export default function MemoriaLista() {
   const [nota, setNota] = useState<{ path: string; titulo: string } | null>(
     null,
   );
+
+  // CRUD dos arquivos (criar, renomear, mover, lixeira). Abrir/editar segue
+  // pelo NotaMemoriaModal de sempre.
+  const podeGravar = memoriaVaultSupported();
+  const crud = useArquivoCrud({
+    existentes: useMemo(() => (itens ?? []).map((i) => i.path), [itens]),
+    podeGravar,
+    onAbrir: (alvo) => setNota(alvo),
+    onMudou: (antes) => {
+      if (antes && nota?.path === antes) setNota(null);
+    },
+  });
 
   // Indexa as notas na IA (mesmo /ai/vault do grafo). Só roda quando o usuário
   // escolhe a pasta ou clica em Sincronizar: abrir a lista para consultar não
@@ -255,6 +275,15 @@ export default function MemoriaLista() {
             <RepositorioViewSelect compact />
             <AdicionarAoRepositorio />
             <Button
+              onClick={() => crud.executar("novo")}
+              variant="outlined"
+              disabled={semPasta || !podeGravar}
+              className="h-8 gap-1.5 px-3 text-xs"
+            >
+              <DocumentPlusIcon className="size-4" />
+              Novo arquivo
+            </Button>
+            <Button
               onClick={sincronizar}
               color="primary"
               disabled={ocupado}
@@ -337,6 +366,8 @@ export default function MemoriaLista() {
                       onAbrir={() =>
                         setNota({ path: item.path, titulo: item.titulo })
                       }
+                      podeGravar={podeGravar}
+                      onAcao={crud.executar}
                     />
                   ))}
                 </ul>
@@ -360,6 +391,8 @@ export default function MemoriaLista() {
           </>
         )}
       </div>
+
+      {crud.elemento}
 
       {/* Linha clicada: abre o .md para ler e editar, igual ao nó do grafo. */}
       <NotaMemoriaModal
@@ -392,18 +425,22 @@ export default function MemoriaLista() {
 function LinhaNota({
   item,
   onAbrir,
+  podeGravar,
+  onAcao,
 }: {
   item: ItemContexto;
   onAbrir: () => void;
+  podeGravar: boolean;
+  onAcao: (acao: AcaoArquivo, alvo: ArquivoAlvo) => void;
 }) {
   const Icone = ICONE_POR_TIPO[item.tipo] ?? DocumentTextIcon;
 
   return (
-    <li>
+    <li className="dark:hover:bg-dark-600 flex items-center pe-3 transition-colors hover:bg-gray-50">
       <button
         type="button"
         onClick={onAbrir}
-        className="dark:hover:bg-dark-600 flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-gray-50"
+        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start"
       >
         <span className="dark:bg-dark-600 dark:text-dark-200 grid size-9 shrink-0 place-items-center rounded-lg bg-gray-100 text-gray-500">
           <Icone className="size-5 stroke-[1.5]" />
@@ -451,6 +488,11 @@ function LinhaNota({
           {formatarData(item.modificadoEm)}
         </span>
       </button>
+      <AcoesArquivoMenu
+        alvo={{ path: item.path, titulo: item.titulo }}
+        onAcao={onAcao}
+        podeGravar={podeGravar}
+      />
     </li>
   );
 }

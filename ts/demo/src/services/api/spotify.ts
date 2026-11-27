@@ -48,6 +48,18 @@ export async function volumeSpotifyApi(pct: number): Promise<ResultadoPlayer> {
   return data;
 }
 
+/**
+ * Baixa para `pct` só se houver música tocando acima disso. Devolve o volume
+ * de antes quando abaixou (para restaurar), ou null quando não mexeu.
+ */
+export async function abaixarSpotifyApi(pct: number): Promise<number | null> {
+  const { data } = await axios.put<{ abaixou: boolean; volumeAnterior: number | null }>(
+    `${BASE}/player/abaixar`,
+    { pct: Math.max(0, Math.min(100, Math.round(pct))) },
+  );
+  return data.abaixou ? data.volumeAnterior : null;
+}
+
 // ---------------------------------------------------------------- preferência
 
 /** Trilha do bom dia já com os tipos certos (no servidor tudo é texto). */

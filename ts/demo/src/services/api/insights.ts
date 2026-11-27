@@ -2,6 +2,7 @@ import axios from "@/utils/axios";
 import {
   ehInsightDemo,
   INSIGHT_EXEMPLO_REUNIAO,
+  type AcaoSugeridaEvento,
   type Insight,
   type InsightDetalhe,
   type InsightFeedback,
@@ -12,14 +13,42 @@ import {
 // material (ata/resumo de reunião) e persistidos por empresa; a página de
 // Insights os lê daqui em vez de uma lista estática.
 
+/** Insight como a API devolve: as ações sugeridas vêm em campos próprios. */
+type InsightApi<T extends Insight = Insight> = Omit<T, "acaoSugerida"> & {
+  tarefaSugerida?: { titulo: string };
+  agendaSugerida?: Omit<AcaoSugeridaEvento, "tipo">;
+};
+
+/**
+ * API → front: `agendaSugerida` vira `acaoSugerida` do tipo "evento" e
+ * `tarefaSugerida` do tipo "tarefa". A API garante que só vem uma; se vierem
+ * as duas, vale o evento (mesma regra do parse no backend).
+ */
+function doApi<T extends Insight>({
+  tarefaSugerida,
+  agendaSugerida,
+  ...resto
+}: InsightApi<T>): T {
+  const evento = agendaSugerida?.titulo?.trim();
+  if (agendaSugerida && evento)
+    return {
+      ...resto,
+      acaoSugerida: { ...agendaSugerida, tipo: "evento", titulo: evento },
+    } as T;
+  const titulo = tarefaSugerida?.titulo?.trim();
+  return (
+    titulo ? { ...resto, acaoSugerida: { tipo: "tarefa", titulo } } : resto
+  ) as T;
+}
+
 interface InsightsResponse {
-  insights: Insight[];
+  insights: InsightApi[];
 }
 
 /** Lista os insights da empresa (mais recentes primeiro). */
 export async function listarInsightsApi(): Promise<Insight[]> {
   const { data } = await axios.get<InsightsResponse>("/ai/insights");
-  return data.insights;
+  return data.insights.map(doApi);
 }
 
 /**
@@ -33,7 +62,7 @@ export async function listarInsightsNaoLidosApi(): Promise<{
   const { data } = await axios.get<InsightsResponse & { total: number }>(
     "/ai/insights/nao-lidos",
   );
-  return data;
+  return { ...data, insights: data.insights.map(doApi) };
 }
 
 /** Marca um insight como visto pelo usuário (sai do sino). */
@@ -51,10 +80,10 @@ export async function marcarTodosInsightsLidosApi(): Promise<void> {
 export async function buscarInsightApi(id: string): Promise<InsightDetalhe> {
   // Exemplo do protótipo: não existe no servidor — o detalhe é ele mesmo.
   if (ehInsightDemo(id)) return { ...INSIGHT_EXEMPLO_REUNIAO, evidencias: [] };
-  const { data } = await axios.get<{ insight: InsightDetalhe }>(
+  const { data } = await axios.get<{ insight: InsightApi<InsightDetalhe> }>(
     `/ai/insights/${encodeURIComponent(id)}`,
   );
-  return data.insight;
+  return doApi(data.insight);
 }
 
 /** "Este insight foi útil?" — grava (ou troca) o 👍/👎 do usuário. */
@@ -105,7 +134,7 @@ export async function gerarInsightsApi(
     ...(p.origem ? { origem: p.origem } : {}),
     ...(p.memoriaId ? { memoriaId: p.memoriaId } : {}),
   });
-  return data.insights;
+  return data.insights.map(doApi);
 }
 
 /**
@@ -117,5 +146,5 @@ export async function gerarInsightsDoRepositorioApi(): Promise<Insight[]> {
   const { data } = await axios.post<InsightsResponse>(
     "/ai/insights/gerar-repositorio",
   );
-  return data.insights ?? [];
+  return (data.insights ?? []).map(doApi);
 }

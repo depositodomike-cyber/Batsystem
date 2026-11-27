@@ -56,7 +56,7 @@ export function AssignsField({
     >
       {({ open }) => (
         <div className="relative">
-          <Label>Members:</Label>
+          <Label>Responsáveis:</Label>
 
           <div
             className={clsx(
@@ -97,7 +97,7 @@ export function AssignsField({
                 ))
               ) : (
                 <span className="dark:text-dark-300 h-6 text-gray-400 italic">
-                  Unassigned
+                  Sem responsáveis
                 </span>
               )}
             </ul>
@@ -117,7 +117,7 @@ export function AssignsField({
                   setQuery(event.target.value);
                 }}
                 value={query}
-                placeholder="Select Members"
+                placeholder="Escolha responsáveis"
               />
               <ComboboxButton className="absolute inset-y-0 flex items-center ltr:right-0 ltr:pr-2 rtl:left-0 rtl:pl-2">
                 <ChevronDownIcon
@@ -142,7 +142,7 @@ export function AssignsField({
             >
               {filteredMembers.length === 0 && query !== "" ? (
                 <div className="dark:text-dark-100 relative cursor-default px-4 py-2 text-gray-800 select-none">
-                  Nothing found for {query}
+                  Nada encontrado para {query}
                 </div>
               ) : (
                 filteredMembers.map((member) => (

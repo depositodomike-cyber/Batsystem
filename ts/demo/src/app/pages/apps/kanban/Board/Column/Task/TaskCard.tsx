@@ -166,7 +166,7 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(
           ref={mergeRefs(ref, cardRef)}
           {...rest}
         >
-          <CardPrimitive data={data} />
+          <CardPrimitive data={data} concluida={columnData.slug === "concluido"} />
           {closestEdge && <DropIndicator edge={closestEdge} gap="13px" />}
         </Box>
         {draggableState.type === "preview" &&
@@ -175,7 +175,7 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(
               style={{ width: draggableState.rect.width }}
               className="dark:bg-dark-600 box-border rounded-lg bg-gray-300 backdrop-blur-xs"
             >
-              <CardPrimitive data={data} />
+              <CardPrimitive data={data} concluida={columnData.slug === "concluido"} />
             </Box>,
             draggableState.container,
           )}

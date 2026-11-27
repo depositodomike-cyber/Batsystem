@@ -22,8 +22,8 @@ import { colors } from "../data";
 // ----------------------------------------------------------------------
 
 const schema = Yup.object({
-  name: Yup.string().required("Please enter the name of column"),
-  color: Yup.string().required("Please select a color").oneOf(colors),
+  name: Yup.string().required("Informe o nome da etapa"),
+  color: Yup.string().required("Escolha uma cor").oneOf(colors),
 });
 
 type FormStateType = Yup.InferType<typeof schema>;
@@ -71,7 +71,7 @@ export function EditColumn({
             as="h3"
             className="dark:text-dark-100 text-lg text-gray-800"
           >
-            Edit Column
+            Editar etapa
           </DialogTitle>
           <EditColumnForm close={close} columnId={columnId} />
         </div>
@@ -120,9 +120,9 @@ function EditColumnForm({
     <form className="pt-4" onSubmit={handleSubmit(onSubmit)} autoComplete="off">
       <Input
         {...register("name")}
-        label="Column Name:"
+        label="Nome da etapa:"
         error={errors?.name?.message}
-        placeholder="Enter Column Name"
+        placeholder="Nome da etapa"
       />
       <div className="pt-4">
         <div>Color:</div>
@@ -153,10 +153,10 @@ function EditColumnForm({
 
       <div className="mt-6 flex justify-end gap-4">
         <Button onClick={close} variant="flat" className="min-w-[8rem]">
-          Cancel
+          Cancelar
         </Button>
         <Button type="submit" color="primary" className="min-w-[8rem]">
-          Update Column
+          Salvar
         </Button>
       </div>
     </form>

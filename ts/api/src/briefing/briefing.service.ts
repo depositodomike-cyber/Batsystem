@@ -674,16 +674,16 @@ export class BriefingService {
   /** Manchete sem IA: nomeia o formato do dia (nunca julga). */
   private manchetePadrao(d: BriefingDados): string {
     const en = d.idioma === 'en';
-    const nome = d.nome ? `, ${d.nome}` : '';
+    // Sem o nome: a saudação da abertura já chama a pessoa.
     if (d.periodo === 'noite') {
       const pendentes = d.agenda.filter((a) => a.dia === 'amanha').length;
       return en
-        ? `The day is closing${nome}${pendentes ? ` — tomorrow has ${pendentes} on the calendar` : ''}.`
-        : `O dia está fechando${nome}${pendentes ? ` — amanhã tem ${pendentes} na agenda` : ''}.`;
+        ? `The day is closing${pendentes ? ` — tomorrow has ${pendentes} on the calendar` : ''}.`
+        : `O dia está fechando${pendentes ? ` — amanhã tem ${pendentes} na agenda` : ''}.`;
     }
     const { formato } = formatoDoDia(d.agenda);
     if (formato === 'livre') {
-      return en ? `The whole day is yours${nome}.` : `O dia inteiro é seu${nome}.`;
+      return en ? 'The whole day is yours.' : 'O dia inteiro é seu.';
     }
     if (formato === 'pesado') {
       const ultimo = d.agenda
@@ -695,10 +695,10 @@ export class BriefingService {
         timeZone: d.fuso,
       });
       return en
-        ? `A steady climb until ${hora}${nome}, then the day opens up.`
-        : `Uma subida firme até as ${hora}${nome}, depois o dia se abre.`;
+        ? `A steady climb until ${hora}, then the day opens up.`
+        : `Uma subida firme até as ${hora}, depois o dia se abre.`;
     }
-    return en ? `A few meetings today${nome} — the rest of the day is yours.` : `Algumas reuniões hoje${nome} — o resto do dia é seu.`;
+    return en ? 'A few meetings today — the rest of the day is yours.' : 'Algumas reuniões hoje — o resto do dia é seu.';
   }
 
   private roteiroPadrao(d: BriefingDados): SegmentoRoteiro[] {

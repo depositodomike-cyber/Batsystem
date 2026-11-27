@@ -33,6 +33,11 @@ import {
 import { Badge, Button, Spinner } from "@/components/ui";
 import { Combobox } from "@/components/shared/form/StyledCombobox";
 import type { ItemContexto } from "./memoria-inventario";
+import {
+  AcoesArquivoMenu,
+  type AcaoArquivo,
+  type ArquivoAlvo,
+} from "./repositorio-crud/ArquivoCrud";
 import type { KindComContexto } from "./memoria-grafo-modelo";
 
 // Mesma tabela de ICONE_POR_TIPO de MemoriaLista.tsx. Duplicada de propósito:
@@ -251,17 +256,21 @@ function SeletorDeTag({
 function LinhaConteudo({
   item,
   onAbrir,
+  onAcao,
+  podeEscrever,
 }: {
   item: ItemContexto;
   onAbrir: () => void;
+  onAcao?: (acao: AcaoArquivo, alvo: ArquivoAlvo) => void;
+  podeEscrever: boolean;
 }) {
   const Icone = ICONE_POR_TIPO[item.tipo] ?? DocumentTextIcon;
   return (
-    <li>
+    <li className="dark:hover:bg-dark-600 group flex items-center rounded-lg pe-1 transition-colors hover:bg-gray-50">
       <button
         type="button"
         onClick={onAbrir}
-        className="dark:hover:bg-dark-600 flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-start transition-colors hover:bg-gray-50"
+        className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-start"
       >
         <span className="dark:bg-dark-600 dark:text-dark-200 grid size-7 shrink-0 place-items-center rounded-md bg-gray-100 text-gray-500">
           <Icone className="size-4 stroke-[1.5]" />
@@ -279,6 +288,13 @@ function LinhaConteudo({
           </span>
         </span>
       </button>
+      {onAcao && (
+        <AcoesArquivoMenu
+          alvo={{ path: item.path, titulo: item.titulo }}
+          onAcao={onAcao}
+          podeGravar={podeEscrever}
+        />
+      )}
     </li>
   );
 }
@@ -300,6 +316,8 @@ interface Props {
   onDesrelacionar: (alvo: RelacaoVizinha) => Promise<void>;
   /** `false` quando o Repositório está como cópia somente leitura. */
   podeEscrever: boolean;
+  /** CRUD do arquivo (renomear, mover, lixeira) — menu ⋯ de cada conteúdo. */
+  onAcaoArquivo?: (acao: AcaoArquivo, alvo: ArquivoAlvo) => void;
 }
 
 export function GrafoPainelContexto({
@@ -312,6 +330,7 @@ export function GrafoPainelContexto({
   onRelacionar,
   onDesrelacionar,
   podeEscrever,
+  onAcaoArquivo,
 }: Props) {
   // Guarda o id do nó para o qual o seletor foi aberto, em vez de um booleano:
   // ao trocar de nó ele deixa de bater e o seletor some sozinho, sem um effect
@@ -539,6 +558,8 @@ export function GrafoPainelContexto({
                     key={item.path}
                     item={item}
                     onAbrir={() => onAbrirNota(item.path, item.titulo)}
+                    onAcao={onAcaoArquivo}
+                    podeEscrever={podeEscrever}
                   />
                 ))}
               </ul>

@@ -11,13 +11,17 @@ import {
 import { useLocation } from "react-router";
 import { toast } from "sonner";
 import clsx from "clsx";
-import { ArrowPathIcon, FolderIcon } from "@heroicons/react/24/outline";
+import {
+  ArrowPathIcon,
+  FolderIcon,
+} from "@heroicons/react/24/outline";
 
 // Local Imports
 import { Page } from "@/components/shared/Page";
 import { Button, Spinner } from "@/components/ui";
 import { SugerirPosUploadModal } from "./SugerirPosUpload";
 import { NotaMemoriaModal } from "./NotaMemoriaModal";
+import { useArquivoCrud } from "./repositorio-crud/ArquivoCrud";
 import { RepositorioViewSelect } from "./RepositorioViewSelect";
 import { AdicionarWidget } from "./grafo-widgets/AdicionarWidget";
 import { GrafoWidgets } from "./grafo-widgets/GrafoWidgets";
@@ -34,7 +38,22 @@ import {
   classificarVaultCompleto,
   type CategoriasDoVault,
 } from "@/services/api/vault";
-import { buscandoMemoria, onBuscaMemoria } from "@/utils/memoriaBusca";
+import {
+  buscandoMemoria,
+  consumirFocoPendente,
+  onBuscaMemoria,
+  onFocarMemoria,
+  type FocoMemoria,
+} from "@/utils/memoriaBusca";
+import {
+  chaveAresta,
+  conectarAlvos,
+  entidadesDaNota,
+  montarAdjacencia,
+  resolverFoco,
+  type AlvosFoco,
+} from "./grafo-foco";
+import type { ComandosGrafo } from "./knowledge-sphere/KnowledgeSphere";
 import { memoriaVaultSupported } from "@/utils/memoriaVault";
 import { criarRelacao, removerRelacao } from "./grafo-relacoes";
 import { avisarFalhaAoSalvarNaMemoria } from "./memoria-conteudo";
@@ -338,12 +357,12 @@ export default function MemoriaGrafo() {
   const onSelecaoRef = useRef<(s: Selecao | null) => void>(() => {});
   onSelecaoRef.current = setSelecao;
   // Canal painel → canvas: preenchido dentro do effect.
-  const comandosRef = useRef<{
-    selecionar: (id: string) => void;
-    ligar: (aId: string, bId: string) => void;
-    desligar: (aId: string, bId: string) => void;
-    reselecionar: (id: string) => void;
-  } | null>(null);
+  const comandosRef = useRef<ComandosGrafo | null>(null);
+  // Destaque vindo do chat: quantos itens estão marcados (null = nenhum).
+  const [focoChat, setFocoChat] = useState<number | null>(null);
+  // Canal canvas/sphere → React: o destaque foi desfeito por um clique.
+  const onFocoLimpoRef = useRef<() => void>(() => {});
+  onFocoLimpoRef.current = () => setFocoChat(null);
 
   // Tags que podem virar destino de um novo relacionamento — as que estão no
   // canvas. Uma relação declarada para uma tag ausente seria ignorada pelo
@@ -360,6 +379,17 @@ export default function MemoriaGrafo() {
   // Gravar exige a File System Access API e uma pasta viva. No modo cópia
   // (Firefox/Safari/Brave sem a flag) o Repositório é somente leitura.
   const podeEscrever = memoriaVaultSupported() && !copiaSomenteLeitura;
+
+  // CRUD dos arquivos (mesmo módulo da Lista). Ao mudar, a pasta é relida
+  // pelo evento repositorio:atualizado; a seleção some se o arquivo saiu.
+  const crud = useArquivoCrud({
+    existentes: pathsDasNotas,
+    podeGravar: podeEscrever,
+    onAbrir: (alvo) => setNota(alvo),
+    onMudou: (antes) => {
+      if (antes && nota?.path === antes) setNota(null);
+    },
+  });
 
   const relacionar = useCallback(
     async (alvo: { id: string; titulo: string }) => {
@@ -918,6 +948,19 @@ export default function MemoriaGrafo() {
     let dragging: GNode | null = null;
     let hover: GNode | null = null;
     let highlighted = new Set<string>();
+    // Foco pedido pelo chat (grafo-foco.ts): os alvos ganham anel e, enquanto
+    // ele vale, só as arestas do caminho entre eles ficam acesas. A câmera
+    // enquadra os nós do foco até o usuário mexer no zoom/pan.
+    let alvosFoco = new Set<string>();
+    let arestasFoco: Set<string> | null = null;
+    let nosFoco: GNode[] | null = null;
+    function limparFoco() {
+      if (!arestasFoco && !alvosFoco.size) return;
+      alvosFoco = new Set();
+      arestasFoco = null;
+      nosFoco = null;
+      onFocoLimpoRef.current();
+    }
     // Aresta sob o cursor, pressionada e selecionada. A relação é uma interação
     // de primeira classe: é por ela que se chega ao contexto sem que cada
     // documento precise virar um nó.
@@ -946,12 +989,13 @@ export default function MemoriaGrafo() {
     // Enquadramento alvo: bounding box de todos os nós → escala/offset que o
     // centraliza na tela com uma margem. Nunca amplia demais grafos pequenos.
     function computeFit(): { scale: number; ox: number; oy: number } | null {
-      if (!nosVisiveis.length || !W || !H) return null;
+      const alvo = nosFoco?.length ? nosFoco : nosVisiveis;
+      if (!alvo.length || !W || !H) return null;
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
-      for (const n of nosVisiveis) {
+      for (const n of alvo) {
         const r = raioDe(n) + 40; // inclui glow + rótulo
         if (n.x! - r < minX) minX = n.x! - r;
         if (n.y! - r < minY) minY = n.y! - r;
@@ -1073,13 +1117,15 @@ export default function MemoriaGrafo() {
       // Pulso de brilho no conjunto das arestas (só enquanto pensa).
       const brilho = buscando ? 0.14 + (Math.sin(t * 3) + 1) * 0.13 : 0;
       for (const l of arestasVisiveis) {
-        const ativo =
-          l === arestaSelecionada ||
-          l === arestaHover ||
-          highlighted.has(l.source.id) ||
-          highlighted.has(l.target.id) ||
-          l.source === hover ||
-          l.target === hover;
+        const ativo = arestasFoco
+          ? arestasFoco.has(chaveAresta(l.source.id, l.target.id)) ||
+            l === arestaHover
+          : l === arestaSelecionada ||
+            l === arestaHover ||
+            highlighted.has(l.source.id) ||
+            highlighted.has(l.target.id) ||
+            l.source === hover ||
+            l.target === hover;
         const dim = l.tipo === "wikilink" ? 0.18 : 0.12;
         // Aresta que chega numa folha apaga junto com ela.
         const pesoAresta =
@@ -1117,11 +1163,12 @@ export default function MemoriaGrafo() {
       // prefers-reduced-motion o marcador fica parado no meio, como antes.
       for (const l of arestasVisiveis) {
         if (l.tipo !== "relacao") continue;
-        const ativo =
-          l === arestaSelecionada ||
-          l === arestaHover ||
-          highlighted.has(l.source.id) ||
-          highlighted.has(l.target.id);
+        const ativo = arestasFoco
+          ? arestasFoco.has(chaveAresta(l.source.id, l.target.id))
+          : l === arestaSelecionada ||
+            l === arestaHover ||
+            highlighted.has(l.source.id) ||
+            highlighted.has(l.target.id);
         const a = ativo
           ? 0.95
           : (0.25 + 0.6 * Math.max(imp(l.source), imp(l.target)) ** 1.5) *
@@ -1212,6 +1259,16 @@ export default function MemoriaGrafo() {
         }
         ctx.globalAlpha = 1;
         ctx.shadowBlur = 0;
+        // O que o chat procurou: anel pulsante em volta do nó.
+        if (alvosFoco.has(n.id)) {
+          ctx.lineWidth = 2.4 * inv;
+          ctx.strokeStyle = LABEL_HL;
+          ctx.globalAlpha = 0.75 + Math.sin(t * 3) * 0.25;
+          ctx.beginPath();
+          ctx.arc(n.x!, n.y!, r + 6 * inv, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
 
         // Rótulo só nos mais conectados (o mapa que o usuário lê) e no que
         // está em foco; o resto aparece no hover.
@@ -1263,6 +1320,7 @@ export default function MemoriaGrafo() {
         limparVisto = limparRef.current;
         highlighted = new Set();
         arestaSelecionada = null;
+        limparFoco();
       }
       const dormindo = quieto >= FRAMES_PARADO && !dragging && !buscando;
       if (!dormindo) {
@@ -1538,6 +1596,7 @@ export default function MemoriaGrafo() {
     }
 
     function acionar(n: GNode) {
+      limparFoco();
       const ids = new Set<string>([n.id]);
       for (const l of arestasVisiveis) {
         if (l.source.id === n.id) ids.add(l.target.id);
@@ -1573,6 +1632,7 @@ export default function MemoriaGrafo() {
 
     /** Clique numa relação: o contexto entre duas entidades vira a seleção. */
     function acionarRelacao(l: Aresta) {
+      limparFoco();
       highlighted = new Set([l.source.id, l.target.id]);
       arestaSelecionada = l;
       onSelecaoRef.current({
@@ -1646,6 +1706,51 @@ export default function MemoriaGrafo() {
         recalcularImportancia();
         acordar();
       },
+      destacar({ notas, entidades }: AlvosFoco) {
+        // Só o que está na tela: nota fora da camada visível vira as
+        // entidades que a mencionam (as mais conectadas).
+        const ids: string[] = [];
+        for (const id of entidades) {
+          const n = idx.get(id);
+          if (n && visiveis.has(n)) ids.push(id);
+        }
+        for (const p of notas) {
+          const n = idx.get(p);
+          if (n && visiveis.has(n)) ids.push(p);
+          else
+            ids.push(
+              ...entidadesDaNota(nosVisiveis, p, (id) => {
+                const x = idx.get(id);
+                return x ? imp(x) : 0;
+              }),
+            );
+        }
+        const unicos = [...new Set(ids)];
+        if (!unicos.length) return 0;
+        // Um único alvo com contexto abre o painel, como um clique.
+        const unico = unicos.length === 1 ? idx.get(unicos[0]) : undefined;
+        if (unico && temContexto(unico.kind)) acionar(unico);
+        else onSelecaoRef.current(null);
+        const adj = montarAdjacencia(
+          nosVisiveis.map((n) => n.id),
+          arestasVisiveis.map((l) => [l.source.id, l.target.id] as const),
+        );
+        const { nos, arestas } = conectarAlvos(adj, unicos);
+        highlighted = nos;
+        arestaSelecionada = null;
+        alvosFoco = new Set(unicos);
+        arestasFoco = arestas;
+        nosFoco = [...nos].map((id) => idx.get(id)!).filter(Boolean);
+        autoFit = true;
+        acordar();
+        return unicos.length;
+      },
+      limparDestaque() {
+        limparFoco();
+        highlighted = new Set();
+        autoFit = true;
+        acordar();
+      },
     };
 
     seed();
@@ -1677,6 +1782,40 @@ export default function MemoriaGrafo() {
     // `modo`: o canvas só existe no modo grafo; ao voltar da Sphere a simulação
     // precisa montar de novo (no modo esfera o effect sai cedo, sem canvas).
   }, [graph, isDark, modo]);
+
+  // ---- Chat → grafo: marcar o que foi procurado ----
+  const aplicarFoco = useCallback(
+    (f: FocoMemoria, tentativas = 10) => {
+      const alvos = resolverFoco(graph.nodes, f, itens);
+      if (!alvos.notas.length && !alvos.entidades.length) return;
+      const cmds = comandosRef.current;
+      // A Sphere é carregada sob demanda: espera os comandos ficarem prontos.
+      if (!cmds) {
+        if (tentativas > 0)
+          window.setTimeout(() => aplicarFoco(f, tentativas - 1), 300);
+        return;
+      }
+      const n = cmds.destacar(alvos);
+      setFocoChat(n > 0 ? n : null);
+    },
+    [graph, itens],
+  );
+  useEffect(() => onFocarMemoria((f) => aplicarFoco(f)), [aplicarFoco]);
+  // Chegou aqui logo depois de perguntar (ou por uma fonte do chat): aplica o
+  // último foco assim que o grafo tiver nós.
+  useEffect(() => {
+    if (!graph.nodes.length) return;
+    const f = consumirFocoPendente();
+    if (!f) return;
+    const id = requestAnimationFrame(() => aplicarFoco(f));
+    return () => cancelAnimationFrame(id);
+    // Só quando o grafo (re)monta ou troca de modo; `aplicarFoco` muda junto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graph, modo]);
+  const limparFocoChat = useCallback(() => {
+    comandosRef.current?.limparDestaque();
+    setFocoChat(null);
+  }, []);
 
   return (
     <Page title={`Repositório · ${product.name}`}>
@@ -1711,9 +1850,27 @@ export default function MemoriaGrafo() {
                 onAbrirNota={(path, titulo) => setNota({ path, titulo })}
                 comandosRef={comandosRef}
                 tipRef={tipRef}
+                onDestaqueLimpo={() => setFocoChat(null)}
               />
             </Suspense>
           )
+        )}
+
+        {/* O que o chat procurou está marcado: avisa e deixa desfazer. */}
+        {focoChat !== null && (
+          <div className="text-tiny absolute bottom-12 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-primary-500/30 bg-white/85 py-1 ps-3 pe-1 text-gray-700 shadow-lg backdrop-blur-sm dark:bg-dark-800/85 dark:text-dark-100">
+            <span>
+              Busca do chat: {focoChat}{" "}
+              {focoChat === 1 ? "item marcado" : "itens marcados e como se ligam"}
+            </span>
+            <button
+              type="button"
+              onClick={limparFocoChat}
+              className="rounded-full px-2 py-0.5 font-medium text-primary-600 hover:bg-primary-500/10 dark:text-primary-400"
+            >
+              Limpar
+            </button>
+          </div>
         )}
 
         {/* Canto superior direito: botão de sincronizar + status com a IA. */}
@@ -1879,7 +2036,9 @@ export default function MemoriaGrafo() {
           podeEscrever={podeEscrever}
           onRelacionar={relacionar}
           onDesrelacionar={desrelacionar}
+          onAcaoArquivo={crud.executar}
         />
+        {crud.elemento}
 
         {/* Estados: carregando / vazio */}
         {loading && (

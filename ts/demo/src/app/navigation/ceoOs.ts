@@ -141,6 +141,15 @@ const oracleHome = (base: string): NavigationTree => ({
       icon: "ceo.notas",
     },
     {
+      // To Do: quadros Kanban de tarefas (ToDo.tsx), guardados no navegador.
+      id: `${base}.todo`,
+      type: "item",
+      path: `/${base}/todo`,
+      title: "Tarefas",
+      transKey: k("todo"),
+      icon: "ceo.todo",
+    },
+    {
       id: `${base}.email`,
       type: "item",
       path: `/${base}/email`,

@@ -104,6 +104,16 @@ export class SpotifyController {
     return this.spotify.volume(user.empresaId, user.id, dto.pct);
   }
 
+  /** Abaixa só se houver música tocando (palavra de ativação "Oracle"). */
+  @Put('player/abaixar')
+  @UseGuards(JwtAuthGuard)
+  abaixar(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: VolumeSpotifyDto,
+  ): Promise<{ abaixou: boolean; volumeAnterior: number | null }> {
+    return this.spotify.abaixarSeTocando(user.empresaId, user.id, dto.pct);
+  }
+
   @Get('callback')
   async callback(
     @Query('code') code: string | undefined,

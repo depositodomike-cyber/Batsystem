@@ -22,6 +22,7 @@ import { useAssistente } from "@/app/contexts/assistente/context";
 import { EVENTO_ESCUTA, getEscutaAtiva, getTtsAtivo } from "@/utils/oraclePrefs";
 import { falar, pararFala } from "@/utils/falar";
 import { useWakeWord } from "./useWakeWord";
+import { useDuckingSpotify } from "./useDuckingSpotify";
 import type { OrigemPedido } from "@/services/api/orquestrador";
 import { pararDesktopApi } from "@/services/api/desktop";
 import { decidirEnvio } from "@/services/api/desktop-comandos";
@@ -122,6 +123,8 @@ export function PromptBar() {
   // Os handlers do ditado e o timer guardam a versão de `enviar` da hora em
   // que foram criados; o ref aponta sempre para a atual.
   const enviarRef = useRef<(texto?: string, origem?: OrigemPedido) => Promise<void>>(async () => undefined);
+  // Música do Spotify baixa enquanto a conversa por voz acontece.
+  const duck = useDuckingSpotify();
 
   // --- Ativação por voz (Configurações › Voz) ---
   const [escuta, setEscuta] = useState(getEscutaAtiva);
@@ -178,6 +181,7 @@ export function PromptBar() {
     if (envioTimerRef.current) clearTimeout(envioTimerRef.current);
     setValue(texto);
     setEnvioPendente(true);
+    duck.manter();
     envioTimerRef.current = setTimeout(() => {
       envioTimerRef.current = null;
       setEnvioPendente(false);
@@ -193,7 +197,10 @@ export function PromptBar() {
     clearTimeout(envioTimerRef.current);
     envioTimerRef.current = null;
     setEnvioPendente(false);
-    if (aviso) flashStatus("Envio cancelado. Edite e aperte Enter para enviar.", "", true);
+    if (aviso) {
+      flashStatus("Envio cancelado. Edite e aperte Enter para enviar.", "", true);
+      duck.restaurar();
+    }
   };
 
   useHotkeys("esc", () => cancelarEnvioVoz(), {
@@ -215,6 +222,7 @@ export function PromptBar() {
       recognitionRef.current?.stop();
       return;
     }
+    duck.abaixar();
     iniciarDitado(false);
   };
 
@@ -293,7 +301,10 @@ export function PromptBar() {
         const texto = ditadoTextoRef.current.trim();
         ditadoTextoRef.current = "";
         if (texto) agendarEnvioVoz(texto);
-        else flashStatus("Não ouvi a pergunta. Diga a palavra de novo.", "", true);
+        else {
+          flashStatus("Não ouvi a pergunta. Diga a palavra de novo.", "", true);
+          duck.restaurar();
+        }
       }
     };
     ditadoPorPalavraRef.current = porPalavra;
@@ -330,6 +341,7 @@ export function PromptBar() {
     pausado: listening || envioPendente,
     onDetect: () => {
       if (recognitionRef.current) return;
+      duck.abaixar();
       bipe();
       iniciarDitado(true);
     },
@@ -355,7 +367,10 @@ export function PromptBar() {
     // "Oracle, pare tudo" passa ANTES do bloqueio de `loading` (GB-03): é
     // justamente durante uma execução que a pessoa precisa parar.
     const decisao = decidirEnvio(texto, loading);
-    if (decisao === "ignorar") return;
+    if (decisao === "ignorar") {
+      duck.restaurar();
+      return;
+    }
     if (listening) recognitionRef.current?.stop();
     pararFala();
     const porVoz = textoDitado !== undefined || textoPorVozRef.current;
@@ -366,6 +381,7 @@ export function PromptBar() {
 
     // Interrompe as ações no computador na hora, sem passar pela IA (SR-31).
     if (decisao === "parar") {
+      duck.restaurar();
       setValue("");
       flashStatus("⏹ parando tudo…");
       try {
@@ -381,6 +397,8 @@ export function PromptBar() {
     // virar uma pergunta comum. Por voz, o briefing também é falado.
     const intencao = detectarIntencao(texto, { briefingAtivo: briefingAtivo() });
     if (intencao) {
+      // A trilha do bom dia assume o volume: devolve o da pessoa antes.
+      await duck.restaurarJa();
       setValue("");
       if (inputRef.current) inputRef.current.style.height = "auto";
       const naPagina = pathname.endsWith("/resumo-matinal");
@@ -401,6 +419,7 @@ export function PromptBar() {
     const contextoBriefing = contextoDoBriefing();
 
     flashStatus(arquivo ? "lendo anexo e buscando…" : t("chrome.routing"));
+    duck.manter();
 
     const r = await perguntar({
       texto,
@@ -412,6 +431,7 @@ export function PromptBar() {
     });
 
     if (!r.ok) {
+      duck.restaurar();
       flashStatus("✕ " + (r.erro || t("chrome.searchError")), "err");
       return;
     }
@@ -422,6 +442,7 @@ export function PromptBar() {
     // Resposta falada: só para perguntas feitas por voz (Configurações › Voz).
     // Avisa o Resumo Matinal quando a resposta terminou (oferece continuar).
     const avisarFim = () => {
+      duck.restaurar();
       if (contextoBriefing) window.dispatchEvent(new Event(EVENTO_RESPOSTA_FALADA));
     };
     if (porVoz && r.resposta && getTtsAtivo()) {

@@ -3,8 +3,9 @@
 // o mesmo para todos os produtos). Lista única de insights gerados pela IA a
 // partir dos dados das áreas; quando um insight se refere a uma pessoa, o card
 // mostra o avatar e o nome dela. Pelo card: ver o detalhe, dar feedback e
-// conversar com o assistente, além das ações mock de tarefa/reunião/chat/1:1/
-// elogio/upload (ver INSIGHT_ACOES_OCULTAS). Reescrito no design system do Tailux.
+// conversar com o assistente e criar a tarefa sugerida pela IA (real, no
+// To-Do), além das ações mock de reunião/chat/1:1/elogio/upload (ver
+// INSIGHT_ACOES_OCULTAS). Reescrito no design system do Tailux.
 
 // Import Dependencies
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -26,6 +27,7 @@ import {
   TransitionChild,
 } from "@headlessui/react";
 import {
+  CalendarDaysIcon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
   CheckIcon,
@@ -34,6 +36,7 @@ import {
   HandThumbDownIcon,
   HandThumbUpIcon,
   MagnifyingGlassIcon,
+  PlusIcon,
   SparklesIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
@@ -59,6 +62,8 @@ import { usePodeGerenciarDirecionadores } from "./usePodeGerenciarDirecionadores
 import { InsightDetalheModal } from "./InsightDetalheModal";
 import { FeedbackNegativoModal } from "./InsightFeedbackNegativoModal";
 import { useConversarSobreInsight } from "./useConversarSobreInsight";
+import { criarTarefaDoInsight } from "./criarTarefaDoInsight";
+import { useAgendarDoInsight } from "./agendarDoInsight";
 import {
   ACOES_SEM_PESSOA,
   dataParaNumero,
@@ -70,7 +75,9 @@ import {
   MEETING_EMAIL_CONNECTOR,
   ORDENACAO_OPCOES,
   sugerirDirecionamento,
+  tarefaSugeridaDe,
   TEAM_FACES,
+  type AcaoSugeridaEvento,
   type DirecionamentoInput,
   type FiltroInsight,
   type Insight,
@@ -566,6 +573,7 @@ function InsightCard({
 }: CardProps<Insight> & { destacado?: boolean; onAbrir: () => void }) {
   const pessoa =
     item.liderado && item.liderado !== "Todos" ? item.liderado : null;
+  const tarefa = tarefaSugeridaDe(item);
 
   // O card inteiro abre o detalhe no clique do mouse. Pelo teclado, o caminho
   // é o botão "Ver insight" do rodapé — o card não vira <button> porque tem
@@ -613,6 +621,10 @@ function InsightCard({
               Relacionado à orientação “{item.direcionamento.nome}”
             </p>
           )}
+          {tarefa && <ChipTarefa key={item.id} titulo={tarefa} />}
+          {item.acaoSugerida?.tipo === "evento" && (
+            <ChipEvento key={item.id} acao={item.acaoSugerida} insight={item} />
+          )}
         </div>
         {/* stopPropagation também cobre o ActionDialog: evento de portal
             sobe pela árvore do React até o card. */}
@@ -630,6 +642,87 @@ function InsightCard({
         onAbrir={onAbrir}
       />
     </Card>
+  );
+}
+
+// ----------------------------------------------------------------------
+// Atalho da tarefa sugerida pela IA: um clique cria a tarefa no To-Do (a
+// mesma ação do bloco "Ação sugerida" do modal). Depois vira confirmação,
+// para não duplicar.
+
+function ChipTarefa({ titulo }: { titulo: string }) {
+  const [criada, setCriada] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={criada}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (criarTarefaDoInsight(titulo)) setCriada(true);
+      }}
+      title={criada ? "Tarefa criada no To-Do" : `Criar tarefa: ${titulo}`}
+      aria-label={criada ? `Tarefa criada: ${titulo}` : `Criar tarefa: ${titulo}`}
+      className={clsx(
+        "text-tiny mt-2 inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 font-medium transition-colors",
+        criada
+          ? "cursor-default border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+          : "border-primary-200 bg-primary-50/60 text-primary-700 hover:bg-primary-100 dark:border-primary-500/30 dark:bg-primary-500/10 dark:text-primary-300 dark:hover:bg-primary-500/20",
+      )}
+    >
+      {criada ? (
+        <CheckIcon className="size-3.5 shrink-0" />
+      ) : (
+        <PlusIcon className="size-3.5 shrink-0" />
+      )}
+      <span className="truncate">
+        {criada ? "Tarefa criada" : `Tarefa: ${titulo}`}
+      </span>
+    </button>
+  );
+}
+
+// Atalho do evento sugerido pela IA: abre o formulário da Agenda já
+// preenchido (o mesmo do bloco "Ação sugerida" do modal). O wrapper para a
+// propagação: o formulário é portal, e o clique nele subiria até o card.
+
+function ChipEvento({
+  acao,
+  insight,
+}: {
+  acao: AcaoSugeridaEvento;
+  insight: Insight;
+}) {
+  const { abrir, abrindo, criado, formulario } = useAgendarDoInsight(acao, insight);
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        disabled={abrindo || !!criado}
+        onClick={() => void abrir()}
+        title={criado ? "Evento criado na agenda" : `Agendar: ${acao.titulo}`}
+        aria-label={criado ? `Evento criado: ${acao.titulo}` : `Agendar: ${acao.titulo}`}
+        className={clsx(
+          "text-tiny mt-2 inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 font-medium transition-colors disabled:cursor-default",
+          criado
+            ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+            : "border-primary-200 bg-primary-50/60 text-primary-700 hover:bg-primary-100 dark:border-primary-500/30 dark:bg-primary-500/10 dark:text-primary-300 dark:hover:bg-primary-500/20",
+        )}
+      >
+        {criado ? (
+          <CheckIcon className="size-3.5 shrink-0" />
+        ) : (
+          <CalendarDaysIcon className="size-3.5 shrink-0" />
+        )}
+        <span className="truncate">
+          {criado
+            ? "Evento criado"
+            : abrindo
+              ? "Abrindo agenda…"
+              : `Agendar: ${acao.titulo}`}
+        </span>
+      </button>
+      {formulario}
+    </div>
   );
 }
 
@@ -759,6 +852,12 @@ function ActionsMenu({
   const { conversar, ocupado } = useConversarSobreInsight();
 
   const handleAcao = (acao: InsightAcao) => {
+    // "Criar Tarefa" é real: entra direto no To-Do com a tarefa que a IA
+    // sugeriu (ou, sem sugestão, o título do insight) — sem seletor de pessoa.
+    if (acao === "Criar Tarefa") {
+      criarTarefaDoInsight(tarefaSugeridaDe(item) ?? item.titulo);
+      return;
+    }
     // "Upload Documento" não abre a lista de pessoas.
     if (ACOES_SEM_PESSOA.includes(acao)) return;
     setAcaoAberta(acao);
@@ -840,8 +939,11 @@ function ActionsMenu({
 // Mantê-las no mesmo Dialog evita o empilhamento de dois modais.
 
 // Mensagem amigável por ação (o {nome} é preenchido na renderização).
-const SUCESSO_MENSAGEM: Record<InsightAcao, (nome: string) => string> = {
-  "Criar Tarefa": (n) => `Tarefa criada para ${n}.`,
+// "Criar Tarefa" não passa por aqui (é real, ver ActionsMenu).
+const SUCESSO_MENSAGEM: Record<
+  Exclude<InsightAcao, "Criar Tarefa">,
+  (nome: string) => string
+> = {
   "Agendar Reunião": (n) => `Reunião agendada com ${n}.`,
   "Enviar via Chat": (n) => `Mensagem enviada para ${n}.`,
   "Adicionar pauta para 1:1": (n) => `Pauta adicionada ao 1:1 com ${n}.`,
@@ -1075,7 +1177,7 @@ function ActionDialog({
                       color="primary"
                       disabled={!selecionado}
                       onClick={() => {
-                        if (selecionado && acao)
+                        if (selecionado && acao && acao !== "Criar Tarefa")
                           setSucessoMsg(
                             SUCESSO_MENSAGEM[acao](selecionado.nome),
                           );

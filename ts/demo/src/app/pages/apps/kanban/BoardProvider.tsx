@@ -23,6 +23,7 @@ import { stringToSlug } from "@/utils/stringToSlug";
 import { triggerPostMoveFlash } from "@/utils/dom/triggerPostMoveFlash";
 import { createRegistry } from "./utils";
 import { loadBoards, saveBoards } from "./store";
+import { comoData, prazoPadrao, proximoPrazoFuturo } from "./prazos";
 
 // ----------------------------------------------------------------------
 
@@ -70,11 +71,26 @@ const ACTIONS = {
   REORDER_TASK: "REORDER_TASK",
   MOVE_TASK: "MOVE_TASK",
   REORDER_COLUMN: "REORDER_COLUMN",
+  REMOVE_LABEL: "REMOVE_LABEL",
 };
 
 type ActionType = (typeof ACTIONS)[keyof typeof ACTIONS];
 
 const reducerHandlers = {
+  // Etiqueta excluída da lista da conta: sai de todas as tarefas, de todos
+  // os quadros (não só do ativo).
+  [ACTIONS.REMOVE_LABEL]: (state: State, payload: string): State => ({
+    ...state,
+    boards: state.boards.map((board: Board) => ({
+      ...board,
+      tasks: board.tasks.map((t: Task) =>
+        t.labels?.some((l) => l.id === payload)
+          ? { ...t, labels: t.labels.filter((l) => l.id !== payload) }
+          : t,
+      ),
+    })),
+  }),
+
   [ACTIONS.SET_ACTIVE_BOARD]: (state: State, payload: string): State => ({
     ...state,
     activeBoardId: payload,
@@ -279,10 +295,14 @@ const reducerHandlers = {
       status: column.slug,
       color: "neutral",
       priority: task.priority,
-      labels: [],
-      members: [],
+      labels: task.labels ?? [],
       commentsCount: 0,
       attachmentsCount: 0,
+      // Sem prazo informado: vence às 23:00 do dia da criação.
+      dueDate: comoData(task.dueDate)?.toISOString() ?? prazoPadrao().toISOString(),
+      recorrencia: task.recorrencia,
+      agenda: task.agenda,
+      criadaEm: new Date().toISOString(),
     };
 
     const updatedBoards = state.boards.map((board: Board) => {
@@ -370,11 +390,23 @@ const reducerHandlers = {
                   : task.description,
               color: updatedTask.color || task.color,
               labels: updatedTask.labels || task.labels,
-              members: updatedTask.members || task.members,
               dueDate:
                 updatedTask.dueDate !== undefined
                   ? updatedTask.dueDate
                   : task.dueDate,
+              // Chave presente (mesmo undefined) = a edição decidiu a
+              // prioridade; "Sem prioridade" chega como undefined e limpa.
+              priority:
+                "priority" in updatedTask
+                  ? updatedTask.priority
+                  : task.priority,
+              // Mesma regra: chave presente decide (undefined limpa).
+              recorrencia:
+                "recorrencia" in updatedTask
+                  ? updatedTask.recorrencia
+                  : task.recorrencia,
+              agenda:
+                "agenda" in updatedTask ? updatedTask.agenda : task.agenda,
             }
           : task,
       );
@@ -490,14 +522,59 @@ const reducerHandlers = {
         }
       }
 
-      return {
-        ...board,
-        columns: board.columns.map((col: Column) => {
-          if (col.id === startColumnId) return sourceColumnCopy;
-          if (col.id === finishColumnId) return destinationColumnCopy;
-          return col;
-        }),
-      };
+      let columns = board.columns.map((col: Column) => {
+        if (col.id === startColumnId) return sourceColumnCopy;
+        if (col.id === finishColumnId) return destinationColumnCopy;
+        return col;
+      });
+      // O status acompanha a etapa (DELETE_TASK e os avisos dependem dele).
+      let tasks = board.tasks.map((t: Task) =>
+        t.id === cardId ? { ...t, status: destinationColumn.slug } : t,
+      );
+
+      // Recorrência: ao entrar em Concluído, nasce a próxima ocorrência na
+      // primeira etapa. A original fica marcada para não gerar de novo se
+      // for e voltar do Concluído.
+      const movida = board.tasks.find((t: Task) => t.id === cardId);
+      const primeira =
+        columns.find((c) => c.slug === "a-fazer") ??
+        columns.find((c) => c.slug !== "concluido");
+      if (
+        destinationColumn.slug === "concluido" &&
+        sourceColumn.slug !== "concluido" &&
+        movida?.recorrencia &&
+        !movida.recorrenciaGerada &&
+        primeira
+      ) {
+        const base = comoData(movida.dueDate) ?? prazoPadrao();
+        const copia: Task = {
+          id: randomId(),
+          title: movida.title,
+          slug: movida.slug,
+          description: movida.description ?? "",
+          status: primeira.slug,
+          color: movida.color ?? "neutral",
+          priority: movida.priority,
+          labels: movida.labels ?? [],
+          commentsCount: 0,
+          attachmentsCount: 0,
+          dueDate: proximoPrazoFuturo(base, movida.recorrencia).toISOString(),
+          recorrencia: movida.recorrencia,
+          // A cópia nasce sem evento: o evento é daquela ocorrência.
+          criadaEm: new Date().toISOString(),
+        };
+        tasks = [
+          ...tasks.map((t: Task) =>
+            t.id === cardId ? { ...t, recorrenciaGerada: true } : t,
+          ),
+          copia,
+        ];
+        columns = columns.map((c) =>
+          c.id === primeira.id ? { ...c, tasks: [copia.id, ...c.tasks] } : c,
+        );
+      }
+
+      return { ...board, columns, tasks };
     });
 
     return {
@@ -937,6 +1014,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           payload: [taskId, updatedTask],
         });
       },
+
+      removeLabel: (labelId) =>
+        dispatch({ type: ACTIONS.REMOVE_LABEL, payload: labelId }),
 
       deleteTask: (taskId) =>
         dispatch({ type: ACTIONS.DELETE_TASK, payload: taskId }),

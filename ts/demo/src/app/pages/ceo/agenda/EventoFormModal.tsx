@@ -26,6 +26,17 @@ function separarEmails(texto: string): string[] {
   return [...new Set(texto.split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean))];
 }
 
+/** Evento recém-criado, como volta em `onSalvo`. */
+export interface EventoCriado {
+  id: string;
+  link?: string;
+  calendarioId: string;
+  titulo: string;
+  inicio: string;
+  fim: string;
+  diaInteiro: boolean;
+}
+
 export function EventoFormModal({
   aberto,
   evento,
@@ -36,10 +47,18 @@ export function EventoFormModal({
 }: {
   aberto: boolean;
   evento: AgendaEvento | null;
-  inicial?: { inicio: Date; fim: Date; diaInteiro?: boolean };
+  inicial?: {
+    inicio: Date;
+    fim: Date;
+    diaInteiro?: boolean;
+    /** Pré-preenchimento (ex.: "Criar evento na agenda" de uma tarefa). */
+    titulo?: string;
+    descricao?: string;
+  };
   calendarios: AgendaCalendario[];
   onFechar: () => void;
-  onSalvo: () => void;
+  /** Na criação, recebe o evento criado (para quem quiser ligá-lo a algo). */
+  onSalvo: (criado?: EventoCriado) => void;
 }) {
   const editando = !!evento;
   const gravaveis = useMemo(
@@ -54,7 +73,9 @@ export function EventoFormModal({
   const fim = diaInteiroInicial && evento ? somarDias(fimBruto, -1) : fimBruto;
   const convidadosIniciais = (evento?.participantes ?? []).map((p) => p.email).join(", ");
 
-  const [titulo, setTitulo] = useState(evento?.titulo === "(sem título)" ? "" : (evento?.titulo ?? ""));
+  const [titulo, setTitulo] = useState(
+    evento?.titulo === "(sem título)" ? "" : (evento?.titulo ?? inicial?.titulo ?? ""),
+  );
   const [diaInteiro, setDiaInteiro] = useState(diaInteiroInicial);
   const [dataIni, setDataIni] = useState(paraInputData(ini));
   const [horaIni, setHoraIni] = useState(paraInputHora(ini));
@@ -64,7 +85,7 @@ export function EventoFormModal({
     evento?.calendarioId ?? gravaveis.find((c) => c.primaria)?.id ?? gravaveis[0]?.id ?? "primary",
   );
   const [local, setLocal] = useState(evento?.local ?? "");
-  const [descricao, setDescricao] = useState(evento?.descricao ?? "");
+  const [descricao, setDescricao] = useState(evento?.descricao ?? inicial?.descricao ?? "");
   const [convidados, setConvidados] = useState(convidadosIniciais);
   const [comMeet, setComMeet] = useState(false);
   const [avisar, setAvisar] = useState(true);
@@ -86,6 +107,7 @@ export function EventoFormModal({
 
     const mudouConvidados = emails.join(",") !== separarEmails(convidadosIniciais).join(",");
     setSalvando(true);
+    let criado: EventoCriado | undefined;
     try {
       if (evento) {
         await editarEventoAgendaApi(evento.calendarioId ?? "primary", evento.id, {
@@ -102,7 +124,7 @@ export function EventoFormModal({
         });
         toast.success("Evento atualizado.");
       } else {
-        await criarEventoAgendaApi({
+        const r = await criarEventoAgendaApi({
           titulo: titulo.trim(),
           inicio,
           fim: termino,
@@ -114,8 +136,19 @@ export function EventoFormModal({
           ...(comMeet ? { comMeet: true } : {}),
         });
         toast.success(emails.length ? "Evento criado e convites enviados." : "Evento criado.");
+        if (r.id) {
+          criado = {
+            id: r.id,
+            link: r.link ?? undefined,
+            calendarioId,
+            titulo: titulo.trim(),
+            inicio,
+            fim: termino,
+            diaInteiro,
+          };
+        }
       }
-      onSalvo();
+      onSalvo(criado);
       onFechar();
     } catch (err) {
       setErro(mensagemDoErro(err, "Não foi possível salvar o evento."));

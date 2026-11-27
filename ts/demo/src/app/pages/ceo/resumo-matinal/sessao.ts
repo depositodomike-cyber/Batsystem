@@ -6,6 +6,7 @@
 // ----------------------------------------------------------------------
 
 import type { BriefingDados, Periodo } from "@/services/api/briefing";
+import { tarefasDoDia, type TarefaDoDia } from "./operacoes";
 
 /** Pedido de briefing vindo de fora da página (PromptBar). */
 export const EVENTO_BRIEFING = "oracle:briefing";
@@ -65,6 +66,19 @@ export function iniciarSessao(b: BriefingDados): void {
           `${a.conflito ? " · conflito de horário" : ""}${a.nota ? ` · ${a.nota}` : ""}${a.preparacao ? ` · preparar: ${a.preparacao}` : ""}` +
           `${a.docs.length ? ` · documentos: ${a.docs.map((d) => d.titulo).join(", ")}` : ""}`,
       );
+  }
+  // Do quadro de Tarefas (navegador), não da IA: vencidas e para hoje.
+  const doDia = tarefasDoDia();
+  const linhaTarefa = (t: TarefaDoDia) =>
+    `- ${t.titulo} · prazo ${fmt(t.prazo)} · ${t.quadro} (${t.etapa})` +
+    `${t.prioridade ? ` · prioridade ${t.prioridade}` : ""}${t.agenda ? ` · evento: ${t.agenda.titulo}` : ""}`;
+  if (doDia.vencidas.length) {
+    L.push("Tarefas com prazo vencido:");
+    for (const t of doDia.vencidas.slice(0, 15)) L.push(linhaTarefa(t));
+  }
+  if (doDia.hoje.length) {
+    L.push("Tarefas que vencem hoje:");
+    for (const t of doDia.hoje.slice(0, 15)) L.push(linhaTarefa(t));
   }
   if (b.comunicacoes.length) {
     L.push("E-mails que merecem atenção:");

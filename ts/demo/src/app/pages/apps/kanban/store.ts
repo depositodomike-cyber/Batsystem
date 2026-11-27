@@ -22,6 +22,7 @@ import { randomId } from "@/utils/randomId";
 import { stringToSlug } from "@/utils/stringToSlug";
 import { chaveConta, lerComMigracao } from "@/utils/escopoConta";
 import { Board, Column, Task, fakeBoards } from "./data";
+import { prazoPadrao } from "./prazos";
 
 export const KANBAN_STORAGE_BASE = "ceo-kanban-boards-v2";
 /** @deprecated use KANBAN_STORAGE_BASE + chaveConta */
@@ -113,9 +114,11 @@ export function sendTaskToColumn(
     status: column.slug,
     color: "neutral",
     labels: [],
-    members: [],
     commentsCount: 0,
     attachmentsCount: 0,
+    // Sem prazo informado: vence às 23:00 do dia da criação.
+    dueDate: prazoPadrao().toISOString(),
+    criadaEm: new Date().toISOString(),
   };
 
   const updated = boards.map((b) =>

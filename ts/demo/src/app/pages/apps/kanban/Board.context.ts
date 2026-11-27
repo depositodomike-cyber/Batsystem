@@ -1,7 +1,14 @@
 // Local Imports
 import { createSafeContext } from "@/utils/createSafeContext";
 import { ColorType } from '@/constants/app';
-import { Board, Task, Priority } from './data';
+import type {
+  Board,
+  Task,
+  Priority,
+  Recorrencia,
+  TarefaAgenda,
+  Label,
+} from './data';
 
 interface CardEntry {
   element: HTMLElement;
@@ -44,9 +51,22 @@ export interface BoardContextValue {
   deleteColumn: (columnId: string) => void;
   
   // Task actions
-  createTask: (columnId: string, task: { title: string; priority?: Priority }) => void;
+  createTask: (
+    columnId: string,
+    task: {
+      title: string;
+      priority?: Priority;
+      /** Sem prazo: 23:00 do dia da criação. */
+      dueDate?: Date | string;
+      recorrencia?: Recorrencia;
+      agenda?: TarefaAgenda;
+      labels?: Label[];
+    },
+  ) => void;
   updateTask: (taskId: string, updatedTask: Partial<Task>) => void;
   deleteTask: (taskId: string) => void;
+  /** Tira uma etiqueta (excluída da lista) de todas as tarefas. */
+  removeLabel: (labelId: string) => void;
 }
 
 export const [BoardContextProvider, useBoardContext] = createSafeContext<BoardContextValue>(

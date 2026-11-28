@@ -49,6 +49,8 @@ export interface BoardContextValue {
   createColumn: (column: { name: string; slug: string; color: ColorType }) => void;
   updateColumn: (updatedColumn: { id: string; name: string; color: ColorType }) => void;
   deleteColumn: (columnId: string) => void;
+  /** Move a etapa uma posição para a esquerda (-1) ou direita (1). */
+  moveColumn: (columnId: string, direcao: -1 | 1) => void;
   
   // Task actions
   createTask: (

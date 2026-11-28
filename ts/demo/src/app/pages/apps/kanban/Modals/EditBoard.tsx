@@ -7,7 +7,11 @@ import {
   Transition,
   TransitionChild,
 } from "@headlessui/react";
-import { TrashIcon } from "@heroicons/react/24/outline";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  TrashIcon,
+} from "@heroicons/react/24/outline";
 import { RadioGroup } from "@headlessui/react";
 import * as Yup from "yup";
 import { yupResolver } from "@hookform/resolvers/yup";
@@ -105,7 +109,7 @@ function EditBoardForm({ close }: { close: () => void }) {
     },
   });
 
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, move } = useFieldArray({
     control,
     name: "columns",
   });
@@ -165,15 +169,40 @@ function EditBoardForm({ close }: { close: () => void }) {
                 />
               </div>
 
-              <Button
-                onClick={() => remove(index)}
-                color="error"
-                isIcon
-                variant="flat"
-                className="size-7"
-              >
-                <TrashIcon className="size-4.5" />
-              </Button>
+              <div className="flex gap-1">
+                <Button
+                  onClick={() => move(index, index - 1)}
+                  disabled={index === 0}
+                  isIcon
+                  variant="flat"
+                  className="size-7"
+                  title="Subir etapa (fica mais à esquerda)"
+                  aria-label="Subir etapa"
+                >
+                  <ArrowUpIcon className="size-4.5" />
+                </Button>
+                <Button
+                  onClick={() => move(index, index + 1)}
+                  disabled={index === fields.length - 1}
+                  isIcon
+                  variant="flat"
+                  className="size-7"
+                  title="Descer etapa (fica mais à direita)"
+                  aria-label="Descer etapa"
+                >
+                  <ArrowDownIcon className="size-4.5" />
+                </Button>
+                <Button
+                  onClick={() => remove(index)}
+                  color="error"
+                  isIcon
+                  variant="flat"
+                  className="size-7"
+                  aria-label="Excluir etapa"
+                >
+                  <TrashIcon className="size-4.5" />
+                </Button>
+              </div>
             </div>
 
             <div className="dark:bg-dark-500 my-4 h-px bg-gray-200"></div>

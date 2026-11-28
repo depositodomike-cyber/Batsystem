@@ -24,6 +24,7 @@ import { triggerPostMoveFlash } from "@/utils/dom/triggerPostMoveFlash";
 import { createRegistry } from "./utils";
 import { loadBoards, saveBoards } from "./store";
 import { comoData, prazoPadrao, proximoPrazoFuturo } from "./prazos";
+import { destinoEtapa } from "./ordemEtapas";
 
 // ----------------------------------------------------------------------
 
@@ -71,10 +72,53 @@ const ACTIONS = {
   REORDER_TASK: "REORDER_TASK",
   MOVE_TASK: "MOVE_TASK",
   REORDER_COLUMN: "REORDER_COLUMN",
+  MOVE_COLUMN: "MOVE_COLUMN",
   REMOVE_LABEL: "REMOVE_LABEL",
 };
 
 type ActionType = (typeof ACTIONS)[keyof typeof ACTIONS];
+
+// Arrastar a etapa e "Mover para a esquerda/direita" passam por aqui.
+function reordenarColuna(
+  state: State,
+  payload: {
+    columnId: string;
+    startIndex: number;
+    finishIndex: number;
+    trigger: "keyboard" | "pointer";
+  },
+): State {
+  const { columnId, startIndex, finishIndex, trigger } = payload;
+
+  const updatedBoards = state.boards.map((board: Board) => {
+    if (board.id !== state.activeBoardId) return board;
+
+    const reordered = reorder({
+      list: board.columns,
+      startIndex,
+      finishIndex,
+    });
+
+    return {
+      ...board,
+      columns: reordered,
+    };
+  });
+
+  return {
+    ...state,
+    boards: updatedBoards,
+    lastMoved: {
+      trigger: trigger,
+      outcome: {
+        type: "column-reorder",
+        columnId,
+        startIndex,
+        finishIndex,
+      },
+    },
+  };
+}
 
 const reducerHandlers = {
   // Etiqueta excluída da lista da conta: sai de todas as tarefas, de todos
@@ -594,45 +638,27 @@ const reducerHandlers = {
     };
   },
 
-  [ACTIONS.REORDER_COLUMN]: (
+  [ACTIONS.REORDER_COLUMN]: reordenarColuna,
+
+  // Menu da etapa: uma posição para a esquerda/direita no quadro ativo.
+  [ACTIONS.MOVE_COLUMN]: (
     state: State,
-    payload: {
-      columnId: string;
-      startIndex: number;
-      finishIndex: number;
-      trigger: "keyboard" | "pointer";
-    },
+    payload: { columnId: string; direcao: -1 | 1 },
   ): State => {
-    const { columnId, startIndex, finishIndex, trigger } = payload;
-
-    const updatedBoards = state.boards.map((board: Board) => {
-      if (board.id !== state.activeBoardId) return board;
-
-      const reordered = reorder({
-        list: board.columns,
-        startIndex,
-        finishIndex,
-      });
-
-      return {
-        ...board,
-        columns: reordered,
-      };
+    const board = state.boards.find((b: Board) => b.id === state.activeBoardId);
+    if (!board) return state;
+    const destino = destinoEtapa(
+      board.columns.map((c: Column) => c.id),
+      payload.columnId,
+      payload.direcao,
+    );
+    if (!destino) return state;
+    return reordenarColuna(state, {
+      columnId: payload.columnId,
+      startIndex: destino.inicio,
+      finishIndex: destino.fim,
+      trigger: "keyboard",
     });
-
-    return {
-      ...state,
-      boards: updatedBoards,
-      lastMoved: {
-        trigger: trigger,
-        outcome: {
-          type: "column-reorder",
-          columnId,
-          startIndex,
-          finishIndex,
-        },
-      },
-    };
   },
 };
 
@@ -1004,6 +1030,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
 
       deleteColumn: (columnId) =>
         dispatch({ type: ACTIONS.DELETE_COLUMN, payload: columnId }),
+
+      moveColumn: (columnId, direcao) =>
+        dispatch({ type: ACTIONS.MOVE_COLUMN, payload: { columnId, direcao } }),
 
       createTask: (columnId, task) =>
         dispatch({ type: ACTIONS.CREATE_TASK, payload: [columnId, task] }),

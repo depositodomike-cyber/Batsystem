@@ -208,7 +208,8 @@ export function Column({ data, tasks }: ColumnProps) {
       >
         <div
           ref={headerRef}
-          className="flex min-w-0 items-center justify-between pb-1"
+          className="flex min-w-0 cursor-grab items-center justify-between pb-1 active:cursor-grabbing"
+          title="Arraste para mudar a ordem da etapa"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Avatar

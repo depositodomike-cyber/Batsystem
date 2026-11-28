@@ -7,6 +7,8 @@ import {
   Transition,
 } from "@headlessui/react";
 import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
   EllipsisHorizontalIcon,
   PencilIcon,
   TrashIcon,
@@ -44,7 +46,11 @@ const confirmDeleteMessages: ConfirmMessages = {
 };
 
 export function ActionMenu({ columnId }: { columnId: string }) {
-  const { deleteColumn } = useBoardContext();
+  const { deleteColumn, moveColumn, currentBoard } = useBoardContext();
+  const indice = currentBoard?.columns.findIndex((c) => c.id === columnId) ?? -1;
+  const total = currentBoard?.columns.length ?? 0;
+  const podeEsquerda = indice > 0;
+  const podeDireita = indice >= 0 && indice < total - 1;
 
   const [isOpenEditModal, editModalActions] = useDisclosure(false);
 
@@ -93,7 +99,7 @@ export function ActionMenu({ columnId }: { columnId: string }) {
           leave="transition ease-in"
           leaveFrom="opacity-100 translate-y-0"
           leaveTo="opacity-0 translate-y-2"
-          className="absolute z-100 mt-1.5 min-w-[10rem] rounded-lg border border-gray-300 bg-white py-1 shadow-lg shadow-gray-200/50 outline-hidden focus-visible:outline-hidden dark:border-dark-500 dark:bg-dark-700 dark:shadow-none ltr:right-0 rtl:left-0"
+          className="absolute z-100 mt-1.5 min-w-[12rem] rounded-lg border border-gray-300 bg-white py-1 shadow-lg shadow-gray-200/50 outline-hidden focus-visible:outline-hidden dark:border-dark-500 dark:bg-dark-700 dark:shadow-none ltr:right-0 rtl:left-0"
         >
           <MenuItem>
             {({ focus }) => (
@@ -106,6 +112,40 @@ export function ActionMenu({ columnId }: { columnId: string }) {
               >
                 <PencilIcon className="size-4.5 stroke-1" />
                 <span>Editar etapa</span>
+              </button>
+            )}
+          </MenuItem>
+          <MenuItem disabled={!podeEsquerda}>
+            {({ focus, disabled }) => (
+              <button
+                onClick={() => moveColumn(columnId, -1)}
+                disabled={disabled}
+                className={clsx(
+                  "flex h-9 w-full items-center space-x-3 whitespace-nowrap px-3 text-start tracking-wide outline-hidden transition-colors",
+                  focus &&
+                    "bg-gray-100 text-gray-800 dark:bg-dark-600 dark:text-dark-100",
+                  disabled && "cursor-not-allowed opacity-50",
+                )}
+              >
+                <ArrowLeftIcon className="size-4.5 stroke-1" />
+                <span>Mover para a esquerda</span>
+              </button>
+            )}
+          </MenuItem>
+          <MenuItem disabled={!podeDireita}>
+            {({ focus, disabled }) => (
+              <button
+                onClick={() => moveColumn(columnId, 1)}
+                disabled={disabled}
+                className={clsx(
+                  "flex h-9 w-full items-center space-x-3 whitespace-nowrap px-3 text-start tracking-wide outline-hidden transition-colors",
+                  focus &&
+                    "bg-gray-100 text-gray-800 dark:bg-dark-600 dark:text-dark-100",
+                  disabled && "cursor-not-allowed opacity-50",
+                )}
+              >
+                <ArrowRightIcon className="size-4.5 stroke-1" />
+                <span>Mover para a direita</span>
               </button>
             )}
           </MenuItem>

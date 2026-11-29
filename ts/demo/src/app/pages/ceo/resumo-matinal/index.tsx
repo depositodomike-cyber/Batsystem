@@ -29,6 +29,7 @@ import {
   SunIcon,
   MoonIcon,
   ArrowUturnLeftIcon,
+  BanknotesIcon,
 } from "@heroicons/react/24/outline";
 
 import { Page } from "@/components/shared/Page";
@@ -80,6 +81,7 @@ const ROTULO_FONTE: Record<FonteId, string> = {
   operacoes: "Tarefas",
   perfil: "Perfil Pessoal",
   ia: "IA",
+  financeiro: "Financeiro",
 };
 
 function saudacao(hora: number, idioma: "pt" | "en") {
@@ -900,6 +902,33 @@ export default function ResumoMatinal() {
                     </div>
                   </Item>
                 ))}
+              </Secao>
+            )}
+
+            {/* Financeiro: só aparece com conexão financeira e algo a dizer. */}
+            {briefing.financeiro && briefing.financeiro.alertas.length > 0 && (
+              <Secao titulo={en ? "Finances" : "Financeiro"} icone={<BanknotesIcon />}>
+                <Item refId="fin" ativo={false}>
+                  <p className="dark:text-dark-50 font-medium text-gray-800">{briefing.financeiro.frase}</p>
+                  <ul className="dark:text-dark-200 mt-1 list-disc pl-5 text-sm text-gray-600">
+                    {briefing.financeiro.alertas.map((a) => (
+                      <li key={a.id}>
+                        {a.titulo}
+                        {a.natureza === "estimado" ? (en ? " (estimate)" : " (estimativa)") : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  <Meta>
+                    {en ? "Source: Meu Pluggy via Oracle" : "Fonte: Meu Pluggy via Oracle"}
+                    {briefing.financeiro.desatualizado ? (en ? " · data older than 12 h" : " · dados com mais de 12 h") : ""}
+                  </Meta>
+                  <Link
+                    to={`/${product.code}/financeiro`}
+                    className="text-primary-600 dark:text-primary-400 mt-1.5 inline-block text-xs font-semibold"
+                  >
+                    {en ? "Open Finances" : "Abrir o Financeiro"}
+                  </Link>
+                </Item>
               </Secao>
             )}
 

@@ -5,6 +5,7 @@ import type { CorpoWidgetProps } from "./widgets/util";
 import { AgendaWidget } from "./widgets/Agenda";
 import { ConsumoWidget } from "./widgets/Consumo";
 import { EmailsWidget } from "./widgets/Emails";
+import { FinanceiroWidget } from "./widgets/Financeiro";
 import { InsightsWidget } from "./widgets/Insights";
 import { NotasWidget } from "./widgets/Notas";
 import { ResumoMatinalWidget } from "./widgets/ResumoMatinal";
@@ -21,4 +22,5 @@ export const CORPOS: Record<TipoWidget, ComponentType<CorpoWidgetProps>> = {
   tarefas: TarefasWidget,
   tokens: TokensWidget,
   consumo: ConsumoWidget,
+  financeiro: FinanceiroWidget,
 };

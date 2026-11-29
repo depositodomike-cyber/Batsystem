@@ -92,9 +92,12 @@ export default function KnowledgeSphere({
   comandosRef,
   tipRef,
   onDestaqueLimpo,
+  buscando = false,
 }: {
   /** O destaque do chat foi desfeito por um clique na esfera. */
   onDestaqueLimpo?: () => void;
+  /** A IA está consultando o Repositório: uma onda percorre a esfera. */
+  buscando?: boolean;
   graph: Graph;
   categorias: CategoriasDoVault;
   /** Paths de todas as notas do inventário. */
@@ -121,6 +124,8 @@ export default function KnowledgeSphere({
   );
   const paletaRef = useRef(paleta);
   paletaRef.current = paleta;
+  const buscandoRef = useRef(buscando);
+  buscandoRef.current = buscando;
   // Sem WebGL a cena nem tenta subir — mostra o aviso no lugar.
   const [erro] = useState(() => !webglDisponivel());
 
@@ -428,6 +433,7 @@ export default function KnowledgeSphere({
     }
     cenaRef.current = cena;
     cena.setCores(paletaRef.current);
+    cena.setBuscando(buscandoRef.current);
     cena.setEsfera(esferaRef.current);
     aplicar();
     const tip = tipRef.current;
@@ -460,6 +466,10 @@ export default function KnowledgeSphere({
   useEffect(() => {
     cenaRef.current?.setCores(paleta);
   }, [paleta]);
+
+  useEffect(() => {
+    cenaRef.current?.setBuscando(buscando);
+  }, [buscando]);
 
   // Esc volta à visão geral (fora de campos de texto).
   useEffect(() => {

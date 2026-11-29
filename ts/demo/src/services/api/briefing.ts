@@ -7,7 +7,7 @@ export type Periodo = "manha" | "noite";
 export type Nivel = "atencao" | "importante" | "informativo" | "oportunidade";
 export const NIVEIS: readonly Nivel[] = ["atencao", "importante", "informativo", "oportunidade"];
 
-export type FonteId = "agenda" | "email" | "clima" | "noticias" | "repositorio" | "operacoes" | "perfil" | "ia";
+export type FonteId = "agenda" | "email" | "clima" | "noticias" | "repositorio" | "operacoes" | "perfil" | "ia" | "financeiro";
 export type FonteStatus = "ok" | "desconectado" | "erro" | "sem-config";
 
 export interface FonteInfo {
@@ -128,6 +128,15 @@ export interface BriefingDados {
   noticias: ItemNoticia[];
   insights: Insight[];
   roteiro: SegmentoRoteiro[];
+  /** Só com conexão financeira (e se o titular não desligou). Montado por regra, sem IA. */
+  financeiro?: {
+    atualizadoEm: string | null;
+    desatualizado: boolean;
+    saldoConsolidado: number;
+    saldoProjetado7d: number | null;
+    alertas: { id: string; tipo: string; nivel: "atencao" | "importante" | "informativo"; titulo: string; texto: string; data?: string; natureza: "observado" | "estimado" }[];
+    frase: string;
+  };
 }
 
 /** O que o navegador manda sobre tarefas e projetos (vivem no localStorage). */

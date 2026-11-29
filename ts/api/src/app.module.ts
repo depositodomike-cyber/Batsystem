@@ -22,6 +22,7 @@ import { McpModule } from './mcp/mcp.module';
 import { UsoModule } from './uso/uso.module';
 import { OrquestradorModule } from './orquestrador/orquestrador.module';
 import { LayoutTelaModule } from './layout-tela/layout-tela.module';
+import { FinanceiroModule } from './financeiro/financeiro.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -50,6 +51,7 @@ import { HealthController } from './health.controller';
     UsoModule,
     OrquestradorModule,
     LayoutTelaModule,
+    FinanceiroModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

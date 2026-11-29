@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { IntegracoesFinanceiroService } from '@/financeiro/integracoes-financeiro.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { AiService } from '@/ai/ai.service';
 import { BriefingFontesService, type FontesBriefing, type Janela } from './briefing-fontes.service';
@@ -128,7 +129,28 @@ export class BriefingService {
     private readonly prisma: PrismaService,
     private readonly ai: AiService,
     private readonly fontesSvc: BriefingFontesService,
+    /** Opcional: bloco financeiro (sem conexão financeira, o briefing não muda). */
+    @Optional() private readonly financeiro?: IntegracoesFinanceiroService,
   ) {}
+
+  /**
+   * Bloco financeiro determinístico (alertas, sem IA nem extrato). Só entra
+   * quando há conexão e o titular não desligou; falha vira aviso na fonte.
+   */
+  private async anexarFinanceiro(dados: BriefingDados, empresaId: string, usuarioId: string): Promise<void> {
+    if (!this.financeiro) return;
+    try {
+      const resumo = await this.financeiro.resumoParaBriefing(empresaId, usuarioId);
+      if (!resumo) return;
+      dados.financeiro = resumo;
+      dados.fontes.financeiro = resumo.desatualizado
+        ? { status: 'ok', atualizadoEm: resumo.atualizadoEm ?? undefined, mensagem: 'Dados financeiros com mais de 12 h.' }
+        : { status: 'ok', atualizadoEm: resumo.atualizadoEm ?? undefined };
+    } catch (err) {
+      this.logger.warn(`bloco financeiro do briefing indisponível: ${err instanceof Error ? err.message : String(err)}`);
+      dados.fontes.financeiro = { status: 'erro', mensagem: 'Resumo financeiro indisponível agora.' };
+    }
+  }
 
   /**
    * Retrato da configuração que alimenta o briefing: conectores autorizados,
@@ -227,6 +249,7 @@ export class BriefingService {
 
     const dados = saida ? this.aplicarIa(base, saida, f) : this.semIa(base, f);
     dados.config = config;
+    await this.anexarFinanceiro(dados, p.empresaId, p.usuarioId);
 
     await this.prisma.briefing.upsert({
       where: { usuarioId_data_periodo: { usuarioId: p.usuarioId, data: p.data, periodo: p.periodo } },

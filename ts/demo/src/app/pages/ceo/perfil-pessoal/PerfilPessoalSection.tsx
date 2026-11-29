@@ -26,6 +26,7 @@ import {
   excluirPerfilApi,
   obterPerfilApi,
   salvarCategoriaPerfilApi,
+  type AprendidoItem,
   type CategoriaPerfil,
   type EstiloVidaItem,
   type FormacaoItem,
@@ -39,12 +40,14 @@ import {
 import { SectionCard } from "../configuracoes-ui";
 import { ItemModal, ListaDeItens, ListaDePalavras, type CampoItem } from "./campos";
 import { PASTA_PERFIL } from "./markdown";
+import { SugestoesAprendidas } from "./SugestoesAprendidas";
 import {
   CATEGORIAS_ESTILO,
   HORIZONTES,
   NIVEIS_FORMACAO,
   OPCOES_COMUNICACAO,
   STATUS_OBJETIVO,
+  ROTULO_TIPO_APRENDIDO,
   TIPOS_INTERESSE,
   rotuloHorizonte,
   rotuloTipoInteresse,
@@ -100,6 +103,7 @@ const CATEGORIAS: { id: CategoriaPerfil; titulo: string }[] = [
   { id: "comunicacao", titulo: "Preferências de comunicação" },
   { id: "objetivos", titulo: "Objetivos pessoais" },
   { id: "estiloVida", titulo: "Estilo de vida e preferências" },
+  { id: "aprendido", titulo: "Aprendido nas conversas" },
 ];
 
 const opcoes = (lista: string[]) => lista.map((v) => ({ valor: v, rotulo: v }));
@@ -561,6 +565,33 @@ export function PerfilPessoalSection() {
           vazio="Nenhuma preferência cadastrada."
           rotuloItem="preferência"
           gravar={(itens) => salvar("estiloVida", { itens })}
+        />
+      </div>
+      <div id="perfil-aprendido" className="space-y-6">
+        <SugestoesAprendidas
+          onAceito={(d) => {
+            setDados(d);
+            void sincronizar(d);
+          }}
+        />
+        <CartaoDeItens<AprendidoItem>
+          titulo="Aprendido nas conversas"
+          descricao="O que o Oracle aprendeu conversando com você — guardado sozinho quando você diz com clareza. Preferências valem em toda resposta; fatos entram quando o assunto aparece. Edite ou apague à vontade."
+          itens={dados.aprendido?.itens ?? []}
+          campos={[
+            {
+              chave: "tipo",
+              rotulo: "Tipo",
+              tipo: "select",
+              opcoes: Object.entries(ROTULO_TIPO_APRENDIDO).map(([valor, rotulo]) => ({ valor, rotulo })),
+            },
+            { chave: "texto", rotulo: "O que lembrar", tipo: "textarea", obrigatorio: true, placeholder: "Ex.: prefere respostas em tópicos curtos." },
+          ]}
+          resumo={(x) => ({ titulo: x.texto, detalhe: ROTULO_TIPO_APRENDIDO[x.tipo] ?? "Fato" })}
+          rotuloAdicionar="Adicionar"
+          vazio="Nada guardado ainda. Converse com o Oracle: o que você disser sobre você e o seu trabalho aparece aqui."
+          rotuloItem="item"
+          gravar={(itens) => salvar("aprendido", { itens })}
         />
       </div>
 

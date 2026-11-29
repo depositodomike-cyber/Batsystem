@@ -53,6 +53,7 @@ import { gravarCaixaTelegramComPermissao } from "./telegram/caixa-entrada";
 import {
   aiFunctionScreenPath,
   isAiStudioFunctionDisabled,
+  isAiStudioFunctionHidden,
 } from "./ia-functions";
 import clsx from "clsx";
 
@@ -782,19 +783,21 @@ export default function Notas() {
                   <span className="dark:text-dark-300 text-tiny-plus mr-1 text-gray-400">
                     Ações de IA:
                   </span>
-                  <Button
-                    variant="flat"
-                    onClick={() => acaoIa("apresentacao")}
-                    disabled={isAiStudioFunctionDisabled("apresentacao")}
-                    className={clsx(
-                      "gap-1.5",
-                      isAiStudioFunctionDisabled("apresentacao") &&
-                        "cursor-not-allowed opacity-40",
-                    )}
-                  >
-                    <PresentationChartBarIcon className="size-4.5" />
-                    Apresentação
-                  </Button>
+                  {!isAiStudioFunctionHidden("apresentacao") && (
+                    <Button
+                      variant="flat"
+                      onClick={() => acaoIa("apresentacao")}
+                      disabled={isAiStudioFunctionDisabled("apresentacao")}
+                      className={clsx(
+                        "gap-1.5",
+                        isAiStudioFunctionDisabled("apresentacao") &&
+                          "cursor-not-allowed opacity-40",
+                      )}
+                    >
+                      <PresentationChartBarIcon className="size-4.5" />
+                      Apresentação
+                    </Button>
+                  )}
                   <Button
                     variant="flat"
                     onClick={() => acaoIa("artigo")}

@@ -1,5 +1,6 @@
 import type { ComponentType, SVGProps } from "react";
 import {
+  BanknotesIcon,
   BoltIcon,
   CalendarDaysIcon,
   ChartBarIcon,
@@ -128,6 +129,18 @@ export const DEFINICOES: Record<TipoWidget, DefinicaoWidget> = {
     max: { w: 640, h: 480 },
     alturaResumo: 0,
     configPadrao: {},
+  },
+  financeiro: {
+    tipo: "financeiro",
+    titulo: "Financeiro",
+    descricao: "Saldo, mês corrente e alertas das contas do Meu Pluggy",
+    Icone: BanknotesIcon,
+    padrao: { w: 320, h: 300 },
+    min: { w: 240, h: 96 },
+    max: { w: 560, h: 640 },
+    alturaResumo: 150,
+    configPadrao: { ocultarValores: false },
+    opcoes: [{ chave: "ocultarValores", rotulo: "Ocultar valores" }],
   },
 };
 

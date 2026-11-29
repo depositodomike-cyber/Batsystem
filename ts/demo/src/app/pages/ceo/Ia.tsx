@@ -23,7 +23,7 @@ import { IA_MODALS_BY_ID } from "@/app/contexts/ia-modals/registry";
 import {
   AiFunction,
   AI_STUDIO_DISABLED,
-  FUNCTIONS,
+  VISIBLE_FUNCTIONS,
   aiFunctionScreenPath,
   isAiStudioFunction,
   isAiStudioFunctionDisabled,
@@ -286,7 +286,7 @@ export default function Ia() {
           </h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {sortAiFunctionsActiveFirst(
-              FUNCTIONS,
+              VISIBLE_FUNCTIONS,
               (fn) => t(`ai.${fn.id}`, { defaultValue: fn.label }),
               i18n.language,
             ).map((fn) => (

@@ -1054,7 +1054,7 @@ model Insight {
   /// participantes? } (ver AgendaSugerida em insights.prompts.ts). Exclusivo
   /// com tarefaSugerida. Nulo quando não há compromisso a marcar.
   agendaSugerida   Json?
-  criadoEm        DateTime          @default(now())
+  criadoEm         DateTime          @default(now())
 
   empresa        Empresa                @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   direcionamento InsightDirecionamento? @relation(fields: [direcionamentoId], references: [id], onDelete: SetNull)
@@ -1286,6 +1286,37 @@ model PerfilPessoal {
 
   @@index([empresaId])
   @@map("perfis_pessoais")
+}
+
+/// Fato ou preferência que a IA percebeu numa conversa (categoria `aprendido`
+/// do Perfil Pessoal). O que o usuário disse com clareza já nasce `aceito` e
+/// `automatico` (o chat oferece "Desfazer"); dúvida ou contradição nasce
+/// `pendente`. Descartados/desfeitos ficam para não sugerir de novo.
+model FatoSugerido {
+  id           String             @id @default(cuid())
+  empresaId    String
+  usuarioId    String
+  /// Conversa de onde o fato saiu (só referência; a conversa pode sumir).
+  conversaId   String?
+  /// `preferencia` (como responder) | `fato` (sobre o usuário e o trabalho dele).
+  tipo         String
+  texto        String
+  status       FatoSugeridoStatus @default(pendente)
+  /// Guardado sem pedir confirmação (o usuário afirmou com clareza).
+  automatico   Boolean            @default(false)
+  /// Texto do item do perfil que este substitui, quando aceito.
+  substitui    String?
+  criadoEm     DateTime           @default(now())
+  atualizadoEm DateTime           @updatedAt
+
+  @@index([usuarioId, status, criadoEm])
+  @@map("fatos_sugeridos")
+}
+
+enum FatoSugeridoStatus {
+  pendente
+  aceito
+  descartado
 }
 
 /// Layout de uma tela, por usuário (ex.: widgets flutuantes do Grafo do
@@ -1690,31 +1721,31 @@ model PreferenciaModeloIa {
 /// análise da tarefa, os candidatos (e por que cada um saiu), o modelo usado,
 /// as tentativas de fallback e o custo estimado. Podado após 30 dias.
 model DecisaoModeloIa {
-  id               String       @id @default(cuid())
-  empresaId        String
-  usuarioId        String
+  id                 String       @id @default(cuid())
+  empresaId          String
+  usuarioId          String
   /// Execução do orquestrador, quando a chamada é um turno dela.
-  execucaoId       String?
-  fonte            String
-  modo             ModoModeloIa
+  execucaoId         String?
+  fonte              String
+  modo               ModoModeloIa
   /// Saída do analisador de tarefa (determinístico).
-  analise          Json
+  analise            Json
   /// Candidatos avaliados: incluídos em ordem e excluídos com o motivo.
-  candidatos       Json
+  candidatos         Json
   /// Falhas de provedor antes do modelo final (fallback).
-  tentativas       Json?
-  provider         String?
-  model            String?
+  tentativas         Json?
+  provider           String?
+  model              String?
   /// `ok`, `falhou` ou `bloqueado` (Alfred Free recusou sem chamar ninguém).
-  status           String
-  motivo           String?
-  tokensEntrada    Int          @default(0)
-  tokensSaida      Int          @default(0)
+  status             String
+  motivo             String?
+  tokensEntrada      Int          @default(0)
+  tokensSaida        Int          @default(0)
   /// Custo estimado em USD a partir do preço local; nulo se desconhecido.
-  custoEstimadoUsd Decimal?     @db.Decimal(12, 6)
+  custoEstimadoUsd   Decimal?     @db.Decimal(12, 6)
   /// De onde veio o preço usado (URL + data) ou "desconhecido".
-  precoFonte       String?
-  gratuito         Boolean      @default(false)
+  precoFonte         String?
+  gratuito           Boolean      @default(false)
   /// Parte de `tokensEntrada` lida do cache do provedor; nulo = não informado.
   tokensCacheLeitura Int?
   /// Parte de `tokensEntrada` gravada no cache (Anthropic); nulo = não informado.
@@ -1730,7 +1761,7 @@ model DecisaoModeloIa {
   agentePai          String?
   /// Chamadas de ferramenta pedidas pelo modelo nesta resposta.
   chamadasFerramenta Int?
-  criadoEm         DateTime     @default(now())
+  criadoEm           DateTime     @default(now())
 
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
@@ -1784,45 +1815,45 @@ enum AprovacaoStatus {
 
 /// Um pedido resolvido pelo orquestrador em várias etapas.
 model Execucao {
-  id              String         @id @default(cuid())
-  empresaId       String
-  usuarioId       String
+  id                 String         @id @default(cuid())
+  empresaId          String
+  usuarioId          String
   /// Conversa do Assistente onde a resposta final é gravada.
-  conversaId      String?
+  conversaId         String?
   /// Organização e repositório ativos no pedido: as ferramentas rodam neste
   /// escopo também ao retomar, sem depender dos headers da nova requisição.
-  organizacaoId   String?
-  repositorioId   String?
+  organizacaoId      String?
+  repositorioId      String?
   /// Texto do usuário que originou a execução.
-  pedido          String
+  pedido             String
   /// SR-06c: o contexto inicial trouxe conteúdo além do pedido (referências
   /// ou histórico). Calculado pelo servidor; a política desktop lê daqui.
-  contextoExterno Boolean        @default(false)
+  contextoExterno    Boolean        @default(false)
   /// Como o pedido chegou: `texto`, `voz` (ditado) ou `voz_ativacao` (wake word).
-  origem          String?
-  status          ExecucaoStatus @default(planejando)
+  origem             String?
+  status             ExecucaoStatus @default(planejando)
   /// Plano gerado (etapas e dependências), como o planejador o devolveu.
-  plano           Json?
+  plano              Json?
   /// Estado do loop do executor quando a execução PAUSA (aguardando
   /// aprovação): histórico com o modelo, contadores e chamadas pendentes.
   /// É o que permite continuar exatamente de onde parou.
-  estado          Json?
+  estado             Json?
   /// Resposta final entregue ao usuário.
-  resultado       String?
+  resultado          String?
   /// Motivo legível quando `falhou`.
-  erro            String?
+  erro               String?
   /// Soma de tokens de todas as chamadas desta execução (orçamento).
-  tokensEntrada   Int            @default(0)
-  tokensSaida     Int            @default(0)
+  tokensEntrada      Int            @default(0)
+  tokensSaida        Int            @default(0)
   /// Tokens de entrada lidos do cache, somados de todas as chamadas.
-  tokensCacheLeitura Int         @default(0)
+  tokensCacheLeitura Int            @default(0)
   /// Chamadas de IA atribuídas à execução (inclui revisor, agentes e web).
-  chamadasIa      Int            @default(0)
+  chamadasIa         Int            @default(0)
   /// Custo estimado em USD (soma das decisões); nulo se algum preço é desconhecido.
-  custoEstimadoUsd Decimal?      @db.Decimal(12, 6)
-  criadoEm        DateTime       @default(now())
-  atualizadoEm    DateTime       @updatedAt
-  concluidaEm     DateTime?
+  custoEstimadoUsd   Decimal?       @db.Decimal(12, 6)
+  criadoEm           DateTime       @default(now())
+  atualizadoEm       DateTime       @updatedAt
+  concluidaEm        DateTime?
 
   empresa         Empresa             @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   usuario         Usuario             @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
@@ -2221,4 +2252,341 @@ model AgendaCriada {
 
   @@unique([empresaId, usuarioId, calendarioId])
   @@map("agendas_criadas")
+}
+
+// ---------- Financeiro (Financial Intelligence, somente leitura) ----------
+// Dados pessoais do titular: todo registro leva empresaId + usuarioId e só é
+// lido pelo próprio dono. Sem FK para Empresa/Usuario (mesmo padrão de
+// FatoSugerido); a exclusão é feita por DELETE /financeiro/dados.
+// Valores sempre Decimal(18,2). Nenhuma tabela guarda credencial bancária.
+
+enum ProvedorFinanceiroCode {
+  pluggy
+}
+
+enum StatusConexaoFinanceira {
+  pendente
+  ativa
+  sincronizando
+  desatualizada
+  erro
+  expirada
+  revogada
+}
+
+enum TipoContaFinanceira {
+  corrente
+  poupanca
+  cartao_credito
+  outra
+}
+
+enum TipoTransacaoFinanceira {
+  receita
+  despesa
+  transferencia_interna
+  pagamento_fatura
+}
+
+enum StatusTransacaoFinanceira {
+  confirmada
+  pendente
+  removida
+}
+
+enum OrigemCategoriaFinanceira {
+  regra
+  manual
+  nenhuma
+}
+
+enum NivelAutonomiaFinanceira {
+  observacao
+  organizacao
+  preparacao
+  execucao
+}
+
+/// Uma conexão = um item do provedor (no Meu Pluggy, um banco).
+model ConexaoFinanceira {
+  id                    String                  @id @default(cuid())
+  empresaId             String
+  usuarioId             String
+  provedor              ProvedorFinanceiroCode  @default(pluggy)
+  /// Id do item no provedor, cifrado (CryptoService).
+  idExternoCifrado      String
+  /// sha256(provedor:idExterno) para unicidade sem decifrar.
+  idExternoHash         String
+  nomeInstituicao       String?
+  status                StatusConexaoFinanceira @default(pendente)
+  /// Status cru do provedor (ex.: UPDATED/SUCCESS), sem dados pessoais.
+  detalheStatus         String?
+  consentimentoExpiraEm DateTime?
+  /// Última atualização do lado do provedor (lastUpdatedAt do item).
+  atualizadoNoProvedor  DateTime?
+  ultimaSincronizacao   DateTime?
+  ultimoErro            String?
+  criadoEm              DateTime                @default(now())
+  atualizadoEm          DateTime                @updatedAt
+
+  contas        ContaFinanceira[]
+  investimentos InvestimentoFinanceiro[]
+
+  @@unique([usuarioId, idExternoHash])
+  @@index([empresaId, usuarioId])
+  @@map("conexoes_financeiras")
+}
+
+model ContaFinanceira {
+  id              String                 @id @default(cuid())
+  empresaId       String
+  usuarioId       String
+  conexaoId       String
+  provedor        ProvedorFinanceiroCode @default(pluggy)
+  idExterno       String
+  nome            String
+  tipo            TipoContaFinanceira
+  moeda           String                 @default("BRL")
+  /// Cartão: fatura em aberto (positivo = devido). Demais: saldo disponível.
+  saldo           Decimal                @db.Decimal(18, 2)
+  /// Só os 4 últimos dígitos.
+  numeroMascarado String?
+  /// Cartão: limite, limite disponível, fechamento e vencimento.
+  dadosCredito    Json?
+  criadoEm        DateTime               @default(now())
+  atualizadoEm    DateTime               @updatedAt
+
+  conexao    ConexaoFinanceira     @relation(fields: [conexaoId], references: [id], onDelete: Cascade)
+  transacoes TransacaoFinanceira[]
+  faturas    FaturaCartao[]
+
+  @@unique([usuarioId, provedor, idExterno])
+  @@index([conexaoId])
+  @@map("contas_financeiras")
+}
+
+model TransacaoFinanceira {
+  id                   String                    @id @default(cuid())
+  empresaId            String
+  usuarioId            String
+  contaId              String
+  provedor             ProvedorFinanceiroCode    @default(pluggy)
+  idExterno            String
+  descricao            String
+  /// Minúsculas, sem acento/números: chave de categorização e recorrência.
+  descricaoNormalizada String
+  /// Com sinal na perspectiva do titular: negativo = saída de dinheiro.
+  valor                Decimal                   @db.Decimal(18, 2)
+  moeda                String                    @default("BRL")
+  tipo                 TipoTransacaoFinanceira
+  status               StatusTransacaoFinanceira
+  data                 DateTime
+  categoriaId          String?
+  categoriaOrigem      OrigemCategoriaFinanceira @default(nenhuma)
+  /// 0..1 da categorização automática (1 = manual).
+  confianca            Float                     @default(0)
+  parcela              Int?
+  totalParcelas        Int?
+  mcc                  String?
+  /// Campos de origem mínimos (tipo cru do provedor, id da fatura).
+  origemDados          Json                      @default("{}")
+  criadoEm             DateTime                  @default(now())
+  atualizadoEm         DateTime                  @updatedAt
+
+  conta     ContaFinanceira      @relation(fields: [contaId], references: [id], onDelete: Cascade)
+  categoria CategoriaFinanceira? @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+
+  @@unique([usuarioId, provedor, idExterno])
+  @@index([usuarioId, data])
+  @@index([contaId, data])
+  @@map("transacoes_financeiras")
+}
+
+/// Categorias do sistema (usuarioId nulo, semeadas pela migration) e as
+/// criadas pelo titular.
+model CategoriaFinanceira {
+  id            String   @id @default(cuid())
+  empresaId     String?
+  usuarioId     String?
+  /// Chave estável das categorias do sistema (ex.: "alimentacao").
+  chave         String?  @unique
+  nome          String
+  /// receita | despesa | transferencia | investimento
+  tipo          String
+  paiId         String?
+  /// sistema | usuario
+  origem        String   @default("sistema")
+  personalizada Boolean  @default(false)
+  criadoEm      DateTime @default(now())
+
+  transacoes TransacaoFinanceira[]
+  regras     RegraCategoriaFinanceira[]
+
+  @@index([usuarioId])
+  @@map("categorias_financeiras")
+}
+
+/// Aprendida de correções manuais: descrição normalizada → categoria.
+model RegraCategoriaFinanceira {
+  id           String   @id @default(cuid())
+  empresaId    String
+  usuarioId    String
+  padrao       String
+  categoriaId  String
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  categoria CategoriaFinanceira @relation(fields: [categoriaId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, padrao])
+  @@map("regras_categoria_financeira")
+}
+
+/// Recorrência detectada (recalculada a cada sincronização).
+model RecorrenciaFinanceira {
+  id                String   @id @default(cuid())
+  empresaId         String
+  usuarioId         String
+  chave             String
+  descricao         String
+  categoriaId       String?
+  /// assinatura | conta | receita | parcela
+  tipo              String
+  valorMedio        Decimal  @db.Decimal(18, 2)
+  periodicidadeDias Int
+  ultimaOcorrencia  DateTime
+  proximaPrevista   DateTime
+  ocorrencias       Int
+  confianca         Float
+  /// Critérios verificáveis (intervalos, desvio, variação de valor).
+  criterios         Json     @default("{}")
+  criadoEm          DateTime @default(now())
+  atualizadoEm      DateTime @updatedAt
+
+  @@unique([usuarioId, chave])
+  @@map("recorrencias_financeiras")
+}
+
+/// Fotografia diária dos indicadores (uma por dia por titular).
+model SnapshotFinanceiro {
+  id               String   @id @default(cuid())
+  empresaId        String
+  usuarioId        String
+  /// Dia (00:00 UTC) da fotografia.
+  data             DateTime
+  saldoConsolidado Decimal  @db.Decimal(18, 2)
+  investimentos    Decimal  @db.Decimal(18, 2)
+  obrigacoes       Decimal  @db.Decimal(18, 2)
+  patrimonio       Decimal  @db.Decimal(18, 2)
+  receitasMes      Decimal  @db.Decimal(18, 2)
+  despesasMes      Decimal  @db.Decimal(18, 2)
+  criadoEm         DateTime @default(now())
+
+  @@unique([usuarioId, data])
+  @@map("snapshots_financeiros")
+}
+
+/// Projeção de saldo com as premissas usadas (não é garantia).
+model ProjecaoFinanceira {
+  id             String   @id @default(cuid())
+  empresaId      String
+  usuarioId      String
+  horizonteDias  Int
+  saldoInicial   Decimal  @db.Decimal(18, 2)
+  saldoProjetado Decimal  @db.Decimal(18, 2)
+  premissas      Json     @default("[]")
+  confianca      Float
+  geradaEm       DateTime @default(now())
+
+  @@unique([usuarioId, horizonteDias])
+  @@map("projecoes_financeiras")
+}
+
+model InvestimentoFinanceiro {
+  id             String                 @id @default(cuid())
+  empresaId      String
+  usuarioId      String
+  conexaoId      String
+  provedor       ProvedorFinanceiroCode @default(pluggy)
+  idExterno      String
+  nome           String
+  tipo           String
+  subtipo        String?
+  saldo          Decimal                @db.Decimal(18, 2)
+  moeda          String                 @default("BRL")
+  dataReferencia DateTime?
+  criadoEm       DateTime               @default(now())
+  atualizadoEm   DateTime               @updatedAt
+
+  conexao ConexaoFinanceira @relation(fields: [conexaoId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, provedor, idExterno])
+  @@map("investimentos_financeiros")
+}
+
+model FaturaCartao {
+  id           String                 @id @default(cuid())
+  empresaId    String
+  usuarioId    String
+  contaId      String
+  provedor     ProvedorFinanceiroCode @default(pluggy)
+  idExterno    String
+  vencimento   DateTime
+  total        Decimal                @db.Decimal(18, 2)
+  minimo       Decimal?               @db.Decimal(18, 2)
+  criadoEm     DateTime               @default(now())
+  atualizadoEm DateTime               @updatedAt
+
+  conta ContaFinanceira @relation(fields: [contaId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, provedor, idExterno])
+  @@map("faturas_cartao")
+}
+
+/// Meta (juntar um valor) ou orçamento (teto de gasto numa categoria por mês).
+model MetaFinanceira {
+  id           String    @id @default(cuid())
+  empresaId    String
+  usuarioId    String
+  /// meta | orcamento
+  tipo         String    @default("meta")
+  titulo       String
+  valorAlvo    Decimal   @db.Decimal(18, 2)
+  prazo        DateTime?
+  categoriaId  String?
+  criadoEm     DateTime  @default(now())
+  atualizadoEm DateTime  @updatedAt
+
+  @@index([usuarioId])
+  @@map("metas_financeiras")
+}
+
+/// Preferências do titular. nivelAutonomia só muda pela interface, pelo
+/// próprio usuário; o código aceita apenas observacao/organizacao.
+model PreferenciasFinanceiras {
+  id                     String                   @id @default(cuid())
+  empresaId              String
+  usuarioId              String                   @unique
+  nivelAutonomia         NivelAutonomiaFinanceira @default(observacao)
+  insightsAutomaticos    Boolean                  @default(false)
+  incluirNoResumoMatinal Boolean                  @default(true)
+  limiteAlertaSaldo      Decimal                  @default(0) @db.Decimal(18, 2)
+  criadoEm               DateTime                 @default(now())
+  atualizadoEm           DateTime                 @updatedAt
+
+  @@map("preferencias_financeiras")
+}
+
+/// Trilha de auditoria do financeiro (só INSERT, sem valores nem descrições).
+model RegistroFinanceiro {
+  id        String   @id @default(cuid())
+  empresaId String
+  usuarioId String
+  conexaoId String?
+  evento    String
+  detalhes  Json     @default("{}")
+  criadoEm  DateTime @default(now())
+
+  @@index([usuarioId, criadoEm])
+  @@map("registros_financeiros")
 }

@@ -34,7 +34,8 @@ export type ChaveArquivo =
   | "interesses"
   | "comunicacao"
   | "objetivos"
-  | "estiloVida";
+  | "estiloVida"
+  | "aprendido";
 
 export const ARQUIVOS: Record<ChaveArquivo, { arquivo: string; titulo: string }> = {
   overview: { arquivo: "overview", titulo: "" /* nome do usuário */ },
@@ -44,6 +45,7 @@ export const ARQUIVOS: Record<ChaveArquivo, { arquivo: string; titulo: string }>
   comunicacao: { arquivo: "communication-preferences", titulo: "Perfil Pessoal — Preferências de comunicação" },
   objetivos: { arquivo: "personal-goals", titulo: "Perfil Pessoal — Objetivos pessoais" },
   estiloVida: { arquivo: "lifestyle-and-preferences", titulo: "Perfil Pessoal — Estilo de vida e preferências" },
+  aprendido: { arquivo: "learned-from-conversations", titulo: "Perfil Pessoal — Aprendido nas conversas" },
 };
 
 export const caminhoArquivo = (k: ChaveArquivo) =>
@@ -156,7 +158,7 @@ export function gerarArquivosPerfil(
         `- Objetivos: ${d.objetivos?.itens.length ?? 0}`,
       ].join("\n"),
       "## Categorias",
-      (["basico", "formacao", "interesses", "comunicacao", "objetivos", "estiloVida"] as ChaveArquivo[])
+      (["basico", "formacao", "interesses", "comunicacao", "objetivos", "estiloVida", "aprendido"] as ChaveArquivo[])
         .map((k) => `- ${linkPara(k)}`)
         .join("\n"),
       blocoConexoes(ents),
@@ -252,6 +254,14 @@ export function gerarArquivosPerfil(
     estiloVida: juntar(
       voltar,
       lista((d.estiloVida?.itens ?? []).map((x) => `${x.categoria ? `${x.categoria}: ` : ""}${x.texto}`)),
+    ),
+    aprendido: juntar(
+      voltar,
+      "Percebido pelo Oracle nas conversas e confirmado pelo usuário.",
+      "## Preferências",
+      lista((d.aprendido?.itens ?? []).filter((x) => x.tipo === "preferencia").map((x) => x.texto)),
+      "## Fatos",
+      lista((d.aprendido?.itens ?? []).filter((x) => x.tipo !== "preferencia").map((x) => x.texto)),
     ),
   };
 

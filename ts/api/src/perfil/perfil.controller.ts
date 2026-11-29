@@ -5,20 +5,34 @@ import {
   Delete,
   Get,
   Param,
+  Post,
   Put,
   UseGuards,
 } from '@nestjs/common';
-import { IsObject } from 'class-validator';
+import { IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '@/auth/jwt-auth.guard';
 import { CurrentUser } from '@/common/current-user.decorator';
 import type { AuthenticatedUser } from '@/auth/jwt.strategy';
 import { PerfilService } from './perfil.service';
+import { MemoriaAprendidaService } from './memoria-aprendida.service';
 import { ehCategoriaPerfil } from './perfil.tipos';
 
 class SalvarCategoriaDto {
   /** Valor da categoria; reduzido ao formato dela em `normalizarCategoria`. */
   @IsObject()
   valor!: Record<string, unknown>;
+}
+
+class AceitarSugestaoDto {
+  /** Texto editado pelo usuário antes de aceitar (opcional). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  texto?: string;
+
+  @IsOptional()
+  @IsIn(['preferencia', 'fato'])
+  tipo?: 'preferencia' | 'fato';
 }
 
 /**
@@ -29,11 +43,46 @@ class SalvarCategoriaDto {
 @Controller('perfil')
 @UseGuards(JwtAuthGuard)
 export class PerfilController {
-  constructor(private readonly perfil: PerfilService) {}
+  constructor(
+    private readonly perfil: PerfilService,
+    private readonly memoria: MemoriaAprendidaService,
+  ) {}
 
   @Get()
   obter(@CurrentUser() user: AuthenticatedUser) {
     return this.perfil.obter(user.empresaId, user.id);
+  }
+
+  /** Fatos/preferências que a IA percebeu nas conversas e sugere guardar. */
+  @Get('sugestoes')
+  sugestoes(@CurrentUser() user: AuthenticatedUser) {
+    return this.memoria.listarPendentes(user);
+  }
+
+  @Post('sugestoes/:id/aceitar')
+  aceitar(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: AceitarSugestaoDto,
+  ) {
+    return this.memoria.aceitar(user, id, body);
+  }
+
+  @Post('sugestoes/:id/descartar')
+  descartar(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.memoria.descartar(user, id);
+  }
+
+  /** Aviso do chat: guardado sozinho há pouco (com Desfazer) + o que espera confirmação. */
+  @Get('aprendizado/recente')
+  aprendizadoRecente(@CurrentUser() user: AuthenticatedUser) {
+    return this.memoria.recente(user);
+  }
+
+  /** Tira do perfil um item guardado e devolve o que ele tinha substituído. */
+  @Post('sugestoes/:id/desfazer')
+  desfazer(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.memoria.desfazer(user, id);
   }
 
   @Put(':categoria')

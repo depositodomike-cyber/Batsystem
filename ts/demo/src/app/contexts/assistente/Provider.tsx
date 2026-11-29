@@ -52,6 +52,7 @@ import { focarMemoria, marcarBuscaMemoria } from "@/utils/memoriaBusca";
 import { useConversasContext } from "@/app/contexts/conversas/context";
 import { useAgentes } from "@/app/contexts/agentes/context";
 import { useRepositorioAtivo } from "@/app/pages/prototypes/contas/model/context";
+import { avisarAprendizado } from "@/app/pages/ceo/perfil-pessoal/avisoAprendizado";
 import {
   AssistenteProvider as Ctx,
   type AssistenteContextValue,
@@ -438,6 +439,8 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
           }
         }
         sinalizarResposta();
+        // Memória que aprende: sugestões chegam alguns segundos depois.
+        if (resultado.ok) avisarAprendizado();
         void refresh();
         // O título refinado pela IA chega um pouco depois da 1ª resposta.
         if (!p.conversaIdBase && cid) {
@@ -717,6 +720,7 @@ export function AssistenteHostProvider({ children }: { children: ReactNode }) {
           execucao: { ...comExecucao(t), aprovacoes: [] },
         }));
         sinalizarResposta();
+        avisarAprendizado();
         void refresh();
       } catch (e) {
         noTurno((t) => ({

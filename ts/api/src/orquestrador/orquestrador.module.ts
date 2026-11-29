@@ -11,6 +11,8 @@ import { FerramentasWeb } from './ferramentas/web';
 import { FerramentasDesktop } from './ferramentas/desktop';
 import { FerramentasAcoes } from './ferramentas/acoes';
 import { FerramentasSpotify } from './ferramentas/spotify';
+import { FerramentasFinanceiro } from './ferramentas/financeiro';
+import { FinanceiroModule } from '@/financeiro/financeiro.module';
 import { MemoriasModule } from '@/memorias/memorias.module';
 import { DesktopModule } from '@/desktop/desktop.module';
 import { ConectoresModule } from '@/conectores/conectores.module';
@@ -40,6 +42,7 @@ import { OrquestradorController } from './orquestrador.controller';
     ConectoresModule,
     DesktopModule,
     MemoriasModule,
+    FinanceiroModule,
   ],
   controllers: [OrquestradorController],
   providers: [
@@ -51,6 +54,7 @@ import { OrquestradorController } from './orquestrador.controller';
     FerramentasDesktop,
     FerramentasAcoes,
     FerramentasSpotify,
+    FerramentasFinanceiro,
     RegistroFerramentasService,
     CacheResultadosService,
     PoliticaExecucaoService,

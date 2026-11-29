@@ -58,9 +58,30 @@ export const AI_STUDIO_DISABLED = isFeatureTemporarilyDisabled("aiStudio");
  */
 export const AI_STUDIO_ENABLED_FUNCTION_IDS: ReadonlySet<string> | null = null;
 
+/**
+ * Funções OCULTAS: somem da grade de /ia e do collapse AI Studio da sidebar, e
+ * os pontos de entrada (deep link `?fn=`, ações das Notas) as tratam como
+ * desabilitadas. Diferente da allowlist acima, que deixa a função visível e
+ * opaca. As telas, janelas e criações salvas continuam no código — para
+ * reexibir, tire o id daqui.
+ */
+export const AI_STUDIO_HIDDEN_FUNCTION_IDS: ReadonlySet<string> = new Set([
+  "apresentacao",
+  "carrossel",
+  "cortes",
+  "imagem",
+  "video",
+]);
+
+/** Indica se uma função do AI Studio está oculta. */
+export function isAiStudioFunctionHidden(id: string): boolean {
+  return AI_STUDIO_HIDDEN_FUNCTION_IDS.has(id);
+}
+
 /** Indica se uma função da grade do AI Studio está temporariamente desabilitada. */
 export function isAiStudioFunctionDisabled(id: string): boolean {
   if (AI_STUDIO_DISABLED) return true;
+  if (isAiStudioFunctionHidden(id)) return true;
   if (AI_STUDIO_ENABLED_FUNCTION_IDS == null) return false;
   return !AI_STUDIO_ENABLED_FUNCTION_IDS.has(id);
 }
@@ -231,6 +252,11 @@ export const UPLOAD_FUNCTIONS: AiFunction[] = [
     tint: "text-rose-500",
   },
 ];
+
+/** Funções exibidas na grade de /ia e na sidebar (sem as ocultas). */
+export const VISIBLE_FUNCTIONS: AiFunction[] = FUNCTIONS.filter(
+  (f) => !isAiStudioFunctionHidden(f.id),
+);
 
 /** Todas as ações do AI Studio (grade + uploads). */
 export const ALL_AI_FUNCTIONS: AiFunction[] = [

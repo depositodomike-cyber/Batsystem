@@ -1851,6 +1851,7 @@ export default function MemoriaGrafo() {
                 comandosRef={comandosRef}
                 tipRef={tipRef}
                 onDestaqueLimpo={() => setFocoChat(null)}
+                buscando={buscaIA}
               />
             </Suspense>
           )

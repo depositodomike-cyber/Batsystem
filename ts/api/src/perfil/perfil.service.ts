@@ -29,6 +29,7 @@ export const ARQUIVOS_PERFIL: Record<
   noticias: { arquivo: 'news-preferences', titulo: 'Perfil Pessoal — Assuntos de notícias' },
   // Idem: só a trilha do Spotify do bom dia; não gera fato nem nota.
   trilhaBomDia: { arquivo: 'morning-soundtrack', titulo: 'Perfil Pessoal — Trilha do bom dia' },
+  aprendido: { arquivo: 'learned-from-conversations', titulo: 'Perfil Pessoal — Aprendido nas conversas' },
 };
 
 /** Teto do bloco de preferências que entra em TODA chamada de IA. */
@@ -122,6 +123,10 @@ function fatosDoPerfil(d: PerfilDados): Fato[] {
   for (const x of d.estiloVida?.itens ?? []) {
     add('estiloVida', `Preferência${x.categoria ? ` de ${x.categoria}` : ''}: ${x.texto}.`);
   }
+  // Preferências aprendidas vão no bloco fixo (blocoPreferencias); aqui só fatos.
+  for (const x of d.aprendido?.itens ?? []) {
+    if (x.tipo !== 'preferencia') add('aprendido', x.texto.replace(/\.?$/, '.'));
+  }
   return f;
 }
 
@@ -159,6 +164,7 @@ export class PerfilService {
   /** Exclusão definitiva do perfil. */
   async excluir(empresaId: string, usuarioId: string): Promise<void> {
     await this.prisma.perfilPessoal.deleteMany({ where: { usuarioId, empresaId } });
+    await this.prisma.fatoSugerido.deleteMany({ where: { usuarioId, empresaId } });
     this.cache.delete(usuarioId);
   }
 
@@ -188,6 +194,10 @@ export class PerfilService {
         c?.profundidade && `- Estilo: ${c.profundidade}.`,
         c?.apresentacao && `- Apresentação preferida: ${c.apresentacao}.`,
         c?.instrucoes && `- Outras instruções pessoais: ${c.instrucoes}`,
+        // Aprendidas nas conversas e aceitas pelo usuário (mais novas primeiro).
+        ...(d?.aprendido?.itens ?? [])
+          .filter((x) => x.tipo === 'preferencia' && x.texto)
+          .map((x) => `- ${x.texto}`),
       ].filter(Boolean);
       if (!linhas.length) return '';
       const bloco = [
@@ -195,7 +205,10 @@ export class PerfilService {
         'Aplique ao responder, exceto quando as instruções do agente ou as diretrizes da organização disserem o contrário.',
         ...linhas,
       ].join('\n');
-      return bloco.slice(0, PREFERENCIAS_MAX_CHARS);
+      if (bloco.length <= PREFERENCIAS_MAX_CHARS) return bloco;
+      // Corta por linha inteira: uma preferência pela metade confunde mais do que ajuda.
+      const corte = bloco.lastIndexOf('\n', PREFERENCIAS_MAX_CHARS);
+      return bloco.slice(0, corte > 0 ? corte : PREFERENCIAS_MAX_CHARS);
     } catch (err) {
       this.logger.warn(`Falha ao carregar preferências do perfil: ${String(err)}`);
       return '';

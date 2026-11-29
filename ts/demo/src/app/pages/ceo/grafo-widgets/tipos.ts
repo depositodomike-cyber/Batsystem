@@ -16,6 +16,7 @@ export const TIPOS_WIDGET = [
   "tarefas",
   "tokens",
   "consumo",
+  "financeiro",
 ] as const;
 
 export type TipoWidget = (typeof TIPOS_WIDGET)[number];

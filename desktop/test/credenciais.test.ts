@@ -7,7 +7,7 @@ import {
   validarCredenciais,
   type DepsCredenciais,
 } from "../src/main/servicos/credenciaisIntegracao";
-import type { ConfigBackend } from "../src/main/servicos/segredos";
+import { filtrarVariaveis, type ConfigBackend } from "../src/main/servicos/segredos";
 
 const ID = "0123456789abcdef0123456789abcdef";
 const SECRET = "fedcba9876543210fedcba9876543210";
@@ -20,6 +20,25 @@ describe("credenciais de integração", () => {
       rotulo: "Spotify",
       env: { SPOTIFY_CLIENT_ID: ID, SPOTIFY_CLIENT_SECRET: SECRET },
     });
+  });
+
+  it("aceita a Pluggy (Financeiro) e mapeia para PLUGGY_CLIENT_ID/SECRET", () => {
+    const id = "3f1c2a9e-1111-2222-3333-444455556666";
+    const secret = "pluggy_sk_AbCdEf0123456789xyz";
+    assert.deepEqual(validarCredenciais("pluggy", { clientId: id, clientSecret: secret }), {
+      ok: true,
+      integracao: "pluggy",
+      rotulo: "Pluggy",
+      env: { PLUGGY_CLIENT_ID: id, PLUGGY_CLIENT_SECRET: secret },
+    });
+    assert.equal(validarCredenciais("pluggy", { clientId: id, clientSecret: `${secret}\nNODE_OPTIONS=x` }).ok, false);
+  });
+
+  it("variáveis da Pluggy passam pela allowlist da API; vizinhas não", () => {
+    assert.deepEqual(
+      filtrarVariaveis({ PLUGGY_CLIENT_ID: "a", PLUGGY_CLIENT_SECRET: "b", PLUGGY_API_URL: "c", PLUGGY_ITEM_ID: "d", PLUGGY_OUTRA: "x" }),
+      { PLUGGY_CLIENT_ID: "a", PLUGGY_CLIENT_SECRET: "b", PLUGGY_API_URL: "c", PLUGGY_ITEM_ID: "d" },
+    );
   });
 
   it("recusa integração fora da lista (inclusive nomes herdados de Object)", () => {

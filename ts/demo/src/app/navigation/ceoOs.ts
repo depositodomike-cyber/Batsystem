@@ -181,6 +181,15 @@ const oracleHome = (base: string): NavigationTree => ({
       transKey: k("drive"),
       icon: "ceo.drive",
     },
+    {
+      // Financial Intelligence: contas pessoais via Meu Pluggy (somente leitura).
+      id: `${base}.financeiro`,
+      type: "item",
+      path: `/${base}/financeiro`,
+      title: "Financeiro",
+      transKey: k("financial"),
+      icon: "ceo.financeiro",
+    },
   ],
 });
 

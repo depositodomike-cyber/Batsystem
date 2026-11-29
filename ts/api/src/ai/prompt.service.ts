@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { AiService } from './ai.service';
 import { extrairTexto } from './analise/extrair-texto';
 import {
@@ -24,6 +24,7 @@ import { VaultService } from '@/vault/vault.service';
 import { RepositorioOrgService } from '@/repositorio-org/repositorio-org.service';
 import { ConversasService } from '@/conversas/conversas.service';
 import { PerfilService, PASTA_PERFIL } from '@/perfil/perfil.service';
+import { MemoriaAprendidaService } from '@/perfil/memoria-aprendida.service';
 import type { AuthenticatedUser } from '@/auth/jwt.strategy';
 import type { ModeloUsado } from './alfred/tipos';
 
@@ -112,7 +113,23 @@ export class PromptService {
     private readonly repositorioOrg: RepositorioOrgService,
     private readonly conversas: ConversasService,
     private readonly perfil: PerfilService,
+    /** Opcional: ausente nos specs que montam o serviço à mão. */
+    @Optional() private readonly memoria?: MemoriaAprendidaService,
   ) {}
+
+  /**
+   * Memória que aprende: depois de gravar o turno, sugere em segundo plano
+   * fatos/preferências para o Perfil Pessoal. Público para o orquestrador
+   * fazer o mesmo com as respostas dele.
+   */
+  aprender(
+    user: AuthenticatedUser,
+    conversaId: string | null | undefined,
+    pergunta: string,
+    resposta: string,
+  ): void {
+    this.memoria?.aprenderDoTurno(user, conversaId, pergunta, resposta);
+  }
 
   async responder(p: PerguntaPrompt): Promise<PromptResposta> {
     const { user, organizacaoId, arquivo, historico } = p;
@@ -423,6 +440,10 @@ export class PromptService {
         ...(params.modelo ? { modelo: params.modelo } : {}),
       });
       if (nova) this.refinarTitulo(params.user, conversaId, params.pergunta, params.resposta);
+      // Resposta de mais um agente à mesma pergunta: a fala já foi lida.
+      if (!params.respostaAdicional) {
+        this.aprender(params.user, conversaId, params.pergunta, params.resposta);
+      }
       return { conversaId, mensagemId };
     } catch (err) {
       this.logger.warn(`Falha ao persistir conversa do Prompt: ${String(err)}`);

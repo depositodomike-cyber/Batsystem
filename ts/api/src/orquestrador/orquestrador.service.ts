@@ -1132,6 +1132,7 @@ export class OrquestradorService implements OnApplicationBootstrap {
       });
       // Conversa nova: mesmo título resumido que o caminho direto ganha.
       if (r.nova) this.prompt.refinarTitulo(user, r.conversaId, pergunta, resposta);
+      this.prompt.aprender(user, r.conversaId, pergunta, resposta);
       return { conversaId: r.conversaId, mensagemId: r.mensagemId };
     } catch (err) {
       this.logger.warn(`Falha ao gravar a resposta da execução na conversa: ${String(err)}`);

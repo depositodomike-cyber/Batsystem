@@ -136,7 +136,8 @@ export type CategoriaFerramenta =
   | 'acoes'
   | 'desktop'
   | 'geracao'
-  | 'musica';
+  | 'musica'
+  | 'financeiro';
 
 export type NivelFerramenta = 'essencial' | 'contextual' | 'especializada';
 
@@ -150,6 +151,7 @@ export const DESCRICAO_CATEGORIA: Record<CategoriaFerramenta, string> = {
   desktop: 'agir no computador do usuário (pedem aprovação)',
   geracao: 'gerar textos, atas e artigos',
   musica: 'tocar e controlar o Spotify do usuário e trocar a trilha do bom dia',
+  financeiro: 'saldos, gastos, recorrências, projeções e metas das contas pessoais conectadas (só consulta e planejamento)',
 };
 
 /** Nível padrão de cada categoria. */

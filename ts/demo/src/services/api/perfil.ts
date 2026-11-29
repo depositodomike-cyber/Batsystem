@@ -44,6 +44,14 @@ export interface EstiloVidaItem {
   texto: string;
 }
 
+export type TipoAprendido = "preferencia" | "fato";
+/** Aprendido nas conversas: sugerido pela IA, aceito pelo usuário. */
+export interface AprendidoItem {
+  id: string;
+  tipo: TipoAprendido;
+  texto: string;
+}
+
 export interface PerfilBasico {
   nomeCompleto: string;
   nomePreferido: string;
@@ -85,6 +93,8 @@ export interface PerfilDados {
   comunicacao?: PerfilComunicacao;
   objetivos?: { itens: ObjetivoItem[] };
   estiloVida?: { itens: EstiloVidaItem[] };
+  /** Aprendido nas conversas (mais novo primeiro). Entra pelas sugestões abaixo. */
+  aprendido?: { itens: AprendidoItem[] };
   /** Assuntos das "notícias do mundo" do Resumo Matinal (ids em ASSUNTOS_NOTICIAS, services/api/briefing.ts). */
   noticias?: PerfilNoticias;
   /** Música do Spotify que toca junto com o "bom dia" do Resumo Matinal. */
@@ -133,4 +143,53 @@ export async function excluirPerfilApi(): Promise<void> {
 /** Tira notas do Perfil Pessoal do índice da IA (só `Personal/Profile/`). */
 export async function removerNotasPerfilDoIndiceApi(paths: string[]): Promise<void> {
   await axios.post("/ai/vault/remover", { paths });
+}
+
+// ------------------------------------------------- memória que aprende
+// Depois de cada resposta do Assistente, o servidor guarda SOZINHO no perfil
+// o que o usuário disse com clareza (o chat avisa, com "Desfazer"). Só o que
+// é dúvida — deduzido, ou que contradiz algo guardado — vira sugestão aqui.
+
+export interface SugestaoFato {
+  id: string;
+  tipo: TipoAprendido;
+  texto: string;
+  conversaId: string | null;
+  /** Item guardado que esta sugestão substitui, se aceita. */
+  substitui: string | null;
+  criadoEm: string;
+}
+
+export async function listarSugestoesPerfilApi(): Promise<SugestaoFato[]> {
+  const { data } = await axios.get<SugestaoFato[]>("/perfil/sugestoes");
+  return data;
+}
+
+/** Guardado sozinho nos últimos minutos + o que espera confirmação. */
+export async function aprendizadoRecenteApi(): Promise<{ guardados: SugestaoFato[]; pendentes: SugestaoFato[] }> {
+  const { data } = await axios.get<{ guardados: SugestaoFato[]; pendentes: SugestaoFato[] }>(
+    "/perfil/aprendizado/recente",
+  );
+  return data;
+}
+
+export async function aceitarSugestaoPerfilApi(
+  id: string,
+  edicao: { texto?: string; tipo?: TipoAprendido } = {},
+): Promise<PerfilResposta> {
+  const { data } = await axios.post<PerfilResposta>(
+    `/perfil/sugestoes/${encodeURIComponent(id)}/aceitar`,
+    edicao,
+  );
+  return data;
+}
+
+export async function descartarSugestaoPerfilApi(id: string): Promise<void> {
+  await axios.post(`/perfil/sugestoes/${encodeURIComponent(id)}/descartar`);
+}
+
+/** Tira do perfil um item guardado sozinho (e devolve o que ele substituiu). */
+export async function desfazerAprendidoApi(id: string): Promise<PerfilResposta> {
+  const { data } = await axios.post<PerfilResposta>(`/perfil/sugestoes/${encodeURIComponent(id)}/desfazer`);
+  return data;
 }

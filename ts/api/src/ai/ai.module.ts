@@ -34,6 +34,7 @@ import { AgentesController } from '@/agentes/agentes.controller';
 import { AgentesService } from '@/agentes/agentes.service';
 import { PerfilController } from '@/perfil/perfil.controller';
 import { PerfilService } from '@/perfil/perfil.service';
+import { MemoriaAprendidaService } from '@/perfil/memoria-aprendida.service';
 import { AiService } from './ai.service';
 import { AlfredService } from './alfred/alfred.service';
 import { DecisoesModeloService } from './alfred/decisoes.service';
@@ -50,9 +51,10 @@ import { ConectoresModule } from '@/conectores/conectores.module';
 import { BriefingController } from '@/briefing/briefing.controller';
 import { BriefingService } from '@/briefing/briefing.service';
 import { BriefingFontesService } from '@/briefing/briefing-fontes.service';
+import { FinanceiroModule } from '@/financeiro/financeiro.module';
 
 @Module({
-  imports: [AuthModule, AcessoModule, ConversasModule, MemoriasModule, UsoModule, ConectoresModule],
+  imports: [AuthModule, AcessoModule, ConversasModule, MemoriasModule, UsoModule, ConectoresModule, FinanceiroModule],
   controllers: [
     AiController,
     AiConnectionsController,
@@ -101,10 +103,11 @@ import { BriefingFontesService } from '@/briefing/briefing-fontes.service';
     RepositorioOrgService,
     AgentesService,
     PerfilService,
+    MemoriaAprendidaService,
     BriefingService,
     BriefingFontesService,
   ],
   // Usados pelas ferramentas do orquestrador (OrquestradorModule).
-  exports: [AiService, DecisoesModeloService, PromptService, AgentesService, RepositorioOrgService, GeradoresTextoService, ChaveOpenAiService, PerfilService],
+  exports: [AiService, DecisoesModeloService, PromptService, AgentesService, RepositorioOrgService, GeradoresTextoService, ChaveOpenAiService, PerfilService, MemoriaAprendidaService],
 })
 export class AiModule {}

@@ -58,6 +58,7 @@ function montar() {
       arquivos: [],
     }),
     refinarTitulo: jest.fn(),
+    aprender: jest.fn(),
   };
   const conversas = {
     persistPromptTurn: jest.fn().mockResolvedValue({ conversaId: 'c1', nova: false, mensagemId: 'm9' }),
@@ -251,6 +252,8 @@ describe('OrquestradorService.orquestrar', () => {
     });
     // Conversa já existia (nova: false): o título não é refeito.
     expect(m.prompt.refinarTitulo).not.toHaveBeenCalled();
+    // Memória que aprende: o turno gravado é oferecido ao extrator.
+    expect(m.prompt.aprender).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String) }), expect.anything(), expect.any(String), expect.any(String));
     expect(m.eventos.map((e) => e.type)).toEqual(['rota', 'execucao', 'plano', 'resposta']);
     expect(m.eventos.at(-1)).toMatchObject({ execucaoId: 'x1', mensagemId: 'm9', origem: 'vault' });
     expect(m.auditoria.registrar.mock.calls.map(([e]) => e.evento)).toEqual([

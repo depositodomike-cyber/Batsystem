@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:unit": "node --test src/services/api/desktop-comandos.test.ts src/app/pages/ceo/knowledge-sphere/modelo.test.ts src/app/pages/apps/kanban/prazos.test.ts src/app/pages/apps/kanban/ordemEtapas.test.ts"
+    "test:unit": "node --test src/services/api/desktop-comandos.test.ts src/app/pages/ceo/knowledge-sphere/modelo.test.ts src/app/pages/apps/kanban/prazos.test.ts src/app/pages/apps/kanban/ordemEtapas.test.ts src/app/pages/ceo/financeiro/modelo.test.ts"
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^1.7.7",

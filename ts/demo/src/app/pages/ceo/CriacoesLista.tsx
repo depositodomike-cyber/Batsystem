@@ -42,7 +42,11 @@ import {
   type CriacaoStatus,
   type CriacaoTipo,
 } from "@/services/api/criacoes";
-import { aiFunctionScreenPath, ALL_AI_FUNCTIONS } from "./ia-functions";
+import {
+  aiFunctionScreenPath,
+  ALL_AI_FUNCTIONS,
+  isAiStudioFunctionHidden,
+} from "./ia-functions";
 import { useIaModals } from "@/app/contexts/ia-modals/context";
 import { IA_MODALS_BY_ID } from "@/app/contexts/ia-modals/registry";
 
@@ -333,7 +337,7 @@ export function CriacoesLista({ produto }: { produto: string }) {
               className={SELECT}
             >
               <option value="">Todos</option>
-              {TIPOS.map((t) => (
+              {TIPOS.filter((t) => !isAiStudioFunctionHidden(t.id)).map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.label}
                 </option>

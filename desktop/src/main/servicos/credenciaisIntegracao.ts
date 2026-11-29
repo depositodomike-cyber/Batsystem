@@ -26,6 +26,15 @@ const INTEGRACOES: Record<string, SpecIntegracao> = {
       clientSecret: { variavel: "SPOTIFY_CLIENT_SECRET", formato: /^[A-Za-z0-9]{16,128}$/ },
     },
   },
+  // Financeiro (Meu Pluggy): app criado em dashboard.pluggy.ai. Client ID é
+  // um UUID; o secret novo começa com "pluggy_sk_" (os antigos são UUID).
+  pluggy: {
+    rotulo: "Pluggy",
+    campos: {
+      clientId: { variavel: "PLUGGY_CLIENT_ID", formato: /^[A-Za-z0-9-]{16,64}$/ },
+      clientSecret: { variavel: "PLUGGY_CLIENT_SECRET", formato: /^[A-Za-z0-9_-]{16,200}$/ },
+    },
+  },
 };
 
 export interface ResultadoCredenciais {

@@ -20,6 +20,7 @@ export const CATEGORIAS_PERFIL = [
   'estiloVida',
   'noticias',
   'trilhaBomDia',
+  'aprendido',
 ] as const;
 export type CategoriaPerfil = (typeof CATEGORIAS_PERFIL)[number];
 
@@ -51,6 +52,13 @@ export interface ObjetivoItem {
   data: string;
   status: string;
   observacoes: string;
+}
+/** Fato ou preferência aprendido numa conversa e aceito pelo usuário. */
+export interface AprendidoItem {
+  id: string;
+  /** preferencia | fato */
+  tipo: string;
+  texto: string;
 }
 export interface EstiloVidaItem {
   id: string;
@@ -89,6 +97,8 @@ export interface PerfilDados {
   };
   objetivos?: { itens: ObjetivoItem[] };
   estiloVida?: { itens: EstiloVidaItem[] };
+  /** Aprendido nas conversas (sugerido pela IA, aceito pelo usuário). Mais novo primeiro. */
+  aprendido?: { itens: AprendidoItem[] };
   /** Assuntos das "notícias do mundo" do Resumo Matinal (ids em briefing/assuntos-noticias.ts). */
   noticias?: { assuntos: string[]; cidade: string };
   /**
@@ -204,6 +214,17 @@ const ESQUEMAS: Record<CategoriaPerfil, Record<string, Campo>> = {
     capa: TXT(500),
     volumeFala: TXT(3),
     ativa: TXT(3),
+  },
+  aprendido: {
+    itens: {
+      t: 'itens',
+      max: 80,
+      campos: {
+        id: TXT(40),
+        tipo: TXT(20),
+        texto: TXT(300),
+      },
+    },
   },
 };
 

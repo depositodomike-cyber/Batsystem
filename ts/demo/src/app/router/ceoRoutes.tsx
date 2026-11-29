@@ -40,6 +40,7 @@ import BusinessPartnerInsights from "@/app/pages/ceo/Insights";
 import BusinessPartnerRelatorios from "@/app/pages/ceo/Relatorios";
 import Agenda from "@/app/pages/ceo/Agenda";
 import Drive from "@/app/pages/ceo/Drive";
+import Financeiro from "@/app/pages/ceo/financeiro";
 import ResumoMatinal from "@/app/pages/ceo/resumo-matinal";
 import RelatorioDetail from "@/app/pages/ceo/RelatorioDetail";
 import {
@@ -88,6 +89,8 @@ const pageBySlug: Record<string, RouteObject["Component"]> = {
   ia: Ia,
   notas: Notas,
   todo: ToDo,
+  // Financial Intelligence (Meu Pluggy, somente leitura).
+  financeiro: Financeiro,
 };
 
 // Rotas geradas a partir dos dados de navegação do CEO OS. Feed, Insights e

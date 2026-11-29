@@ -62,3 +62,9 @@ export const NIVEIS_FORMACAO = [
   "Doutorado",
   "Outro",
 ];
+
+/** Tipos do "Aprendido nas conversas" (memória que aprende). */
+export const ROTULO_TIPO_APRENDIDO: Record<string, string> = {
+  preferencia: "Preferência",
+  fato: "Fato",
+};

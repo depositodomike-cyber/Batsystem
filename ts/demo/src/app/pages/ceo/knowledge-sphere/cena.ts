@@ -19,21 +19,45 @@ const VERT = /* glsl */ `
   uniform float uTempo;
   uniform float uPx;
   uniform float uDist;
+  // Onda de busca: 0 = desligada (visual idêntico ao normal), 1 = plena.
+  uniform float uOnda;
+  uniform float uTempoOnda;
+  uniform float uRaio;
   varying float vBrilho;
   varying float vNucleo;
+  varying float vOnda;
+  // Uma frente esférica que nasce no centro e se expande até a casca,
+  // apagando-se ao chegar. Devolve a força (0–1) na distância r.
+  float frente(float r, float fase) {
+    float alcance = uRaio * 1.35;
+    float u = fract(uTempoOnda * 0.32 + fase);
+    float d = r - u * alcance;
+    // Forte até passar da casca (onde vive a maior parte das partículas);
+    // some só depois dela, para a próxima frente renascer no centro.
+    float vida = smoothstep(0.0, 0.06, u) * smoothstep(1.0, 0.78, u);
+    return exp(-d * d * 0.7) * vida;
+  }
   void main() {
     float resp = sin(uTempo * 0.9 + aFase * 6.2831853);
-    vec3 p = position + normalize(position + vec3(0.0001)) * resp * 0.06;
+    vec3 dir = normalize(position + vec3(0.0001));
+    float r = length(position);
+    // Três frentes defasadas: sempre há uma onda passando enquanto a IA busca.
+    float onda = uOnda * clamp(
+      frente(r, 0.0) + frente(r, 0.3333) + frente(r, 0.6667), 0.0, 1.0);
+    // Cintilação por partícula para a frente não parecer uma casca rígida.
+    onda *= 0.75 + 0.25 * sin(uTempo * 7.0 + aFase * 40.0);
+    vec3 p = position + dir * (resp * 0.06 + onda * 0.45);
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     float i = clamp(aInt, 0.0, 1.8);
-    float tam = aTamanho * (0.7 + 0.3 * i) * (1.0 + 0.1 * resp);
+    float tam = aTamanho * (0.7 + 0.3 * i) * (1.0 + 0.1 * resp) * (1.0 + 0.5 * onda);
     gl_PointSize = aInt <= 0.0 ? 0.0 : tam * uPx / max(0.5, -mv.z);
     // Profundidade relativa ao alvo da câmera: o lado de trás da esfera fica
     // mais apagado — dá volume sem depender do zoom.
     float prof = smoothstep(uDist + 12.0, uDist - 12.0, -mv.z);
-    vBrilho = aBrilho * i * (0.4 + 0.6 * prof) * (0.85 + 0.15 * resp);
+    vBrilho = aBrilho * i * (0.4 + 0.6 * prof) * (0.85 + 0.15 * resp) * (1.0 + 2.4 * onda);
     vNucleo = smoothstep(1.5, 3.0, aTamanho);
+    vOnda = onda;
   }
 `;
 
@@ -42,6 +66,7 @@ const FRAG = /* glsl */ `
   uniform vec3 uMiolo;
   varying float vBrilho;
   varying float vNucleo;
+  varying float vOnda;
   void main() {
     vec2 c = gl_PointCoord - 0.5;
     float d = length(c) * 2.0;
@@ -49,6 +74,8 @@ const FRAG = /* glsl */ `
     float miolo = smoothstep(0.5, 0.05, d);
     float halo = pow(1.0 - d, 1.6);
     vec3 cor = mix(uHalo, uMiolo, miolo * (0.75 + 0.25 * vNucleo));
+    // Na crista da onda a partícula esquenta em direção ao miolo (mesma cor do tema).
+    cor = mix(cor, uMiolo, vOnda * 0.45);
     float a = min(1.0, (halo * 0.9 + miolo) * vBrilho * 1.5);
     gl_FragColor = vec4(cor * a, a);
   }
@@ -128,6 +155,11 @@ export class CenaEsfera {
   private hoverAtual = -1;
   private v = new THREE.Vector3();
   private dispostos = false;
+  /** Onda de busca: alvo (liga/desliga) e nível atual, suavizado por quadro. */
+  private ondaAlvo = 0;
+  private ondaNivel = 0;
+  private ondaTempo = 0;
+  private ultimoQuadro = 0;
 
   constructor(
     private host: HTMLElement,
@@ -166,6 +198,9 @@ export class CenaEsfera {
         uTempo: { value: 0 },
         uPx: { value: 120 },
         uDist: { value: 32 },
+        uOnda: { value: 0 },
+        uTempoOnda: { value: 0 },
+        uRaio: { value: RAIO_ESFERA },
         // Cor única: definida por setCores() a partir da cor primária do tema.
         uHalo: { value: new THREE.Color("#f43f5e") },
         uMiolo: { value: new THREE.Color("#fff1f2") },
@@ -255,6 +290,16 @@ export class CenaEsfera {
     this.linhasMat.opacity = forte ? 0.45 : 0.12;
   }
 
+  /**
+   * Liga/desliga a onda que percorre a esfera enquanto a IA consulta o
+   * Repositório. Entra e sai em fade; desligada, o shader fica idêntico ao
+   * visual normal (uOnda = 0).
+   */
+  setBuscando(ativo: boolean) {
+    if (ativo && this.ondaNivel < 0.01) this.ondaTempo = 0; // primeira frente nasce no centro
+    this.ondaAlvo = ativo ? 1 : 0;
+  }
+
   // ---- Câmera ----
 
   /** Voa até um ponto (cluster) ou de volta à visão geral (null). */
@@ -315,6 +360,17 @@ export class CenaEsfera {
       if (this.controls.target.lengthSq() < 0.01) this.controls.autoRotate = true;
     }
     this.controls.update();
+    // Onda de busca: fade de ~0,5 s para entrar e ~1 s para sair; o relógio
+    // dela só anda enquanto está visível (a frente não "pula" ao religar).
+    const dt = Math.min(0.1, this.ultimoQuadro ? (agora - this.ultimoQuadro) / 1000 : 0);
+    this.ultimoQuadro = agora;
+    const vel = this.ondaAlvo > this.ondaNivel ? 2 : 1;
+    this.ondaNivel += Math.sign(this.ondaAlvo - this.ondaNivel) *
+      Math.min(Math.abs(this.ondaAlvo - this.ondaNivel), dt * vel);
+    if (this.ondaNivel > 0) this.ondaTempo += dt;
+    (this.mat.uniforms.uOnda as { value: number }).value =
+      this.ondaNivel * this.ondaNivel * (3 - 2 * this.ondaNivel);
+    (this.mat.uniforms.uTempoOnda as { value: number }).value = this.ondaTempo;
     (this.mat.uniforms.uTempo as { value: number }).value = this.relogio.getElapsedTime();
     (this.mat.uniforms.uDist as { value: number }).value =
       this.camera.position.distanceTo(this.controls.target);

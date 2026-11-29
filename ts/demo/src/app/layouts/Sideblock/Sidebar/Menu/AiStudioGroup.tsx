@@ -13,7 +13,7 @@ import { useBreakpointsContext } from "@/app/contexts/breakpoint/context";
 import { useSidebarContext } from "@/app/contexts/sidebar/context";
 import {
   AiFunction,
-  FUNCTIONS,
+  VISIBLE_FUNCTIONS,
   aiFunctionScreenPath,
   isAiStudioFunctionDisabled,
   sortAiFunctionsActiveFirst,
@@ -96,7 +96,7 @@ export function AiStudioGroup({
   const items = useMemo(
     () =>
       sortAiFunctionsActiveFirst(
-        FUNCTIONS,
+        VISIBLE_FUNCTIONS,
         (fn) => t(`ai.${fn.id}`, { defaultValue: fn.label }),
         i18n.language,
       ),
